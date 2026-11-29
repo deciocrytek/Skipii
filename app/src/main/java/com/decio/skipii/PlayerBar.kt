@@ -956,8 +956,10 @@ internal fun BarProgress(bar: PlayerBarState, player: PlayerState, played: Anima
     val c = MaterialTheme.colorScheme
     val track = c.primary.copy(alpha = 0.3f).compositeOver(c.surfaceVariant)
     val trackPath = remember { Path() }
-    val shownMs = bar.previewMs ?: player.positionMs
-    val segments = if (SponsorBlock.enabled) player.segments.filter { it.action != SponsorBlock.Action.Off } else emptyList()
+    val sbEnabled = SponsorBlock.enabled
+    val segments = remember(sbEnabled, player.segments) {
+        if (sbEnabled) player.segments.filter { it.action != SponsorBlock.Action.Off } else emptyList()
+    }
     val chapters = player.details?.chapters.orEmpty()
     Box(
         Modifier
@@ -1039,6 +1041,7 @@ internal fun BarProgress(bar: PlayerBarState, player: PlayerState, played: Anima
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The time on the left, the chapter on the right (Derek: a right thumb scrubbing hid the time).
+            val shownMs = bar.previewMs ?: player.positionMs
             if (player.isLive) {
                 // Live: how far behind the edge it would land ("−12:30", or LIVE), and when that went out.
                 val behind = (player.liveEdgeMs - shownMs).coerceAtLeast(0L)

@@ -453,7 +453,7 @@ fun VideoContent(
             }
             // Where the burst has got to, while the controls (and their scrubber) are hidden. The
             // playback head on the edge (on-video controls) already shows it.
-            if (edge == null) Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).graphicsLayer { alpha = peekAlpha }) {
+            if (edge == null && peekAlpha > 0f) Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).graphicsLayer { alpha = peekAlpha }) {
                 drawRect(Color.White.copy(alpha = 0.28f))
                 val played = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
                 drawRect(Color.White, size = Size(size.width * played, size.height))
@@ -502,7 +502,7 @@ fun VideoContent(
                 }
             }
         }
-        if (overlay) Box(Modifier.fillMaxSize().graphicsLayer { alpha = visibleAlpha * controlsAlpha() * (1f - scrubFade) }) {
+        if (overlay && visibleAlpha > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = visibleAlpha * controlsAlpha() * (1f - scrubFade) }) {
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(

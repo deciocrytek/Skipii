@@ -1284,12 +1284,25 @@ fun rememberPlayerState(): PlayerState {
             state.controller = null
         }
     }
-    // Position isn't evented; poll it only while something is actually playing. A live stream paused still falls
-    // behind the edge, once a second.
-    LaunchedEffect(state.isPlaying, state.isLive) {
+    // Position isn't evented; poll it only while something is actually playing and the UI is visible.
+    // A live stream paused still falls behind the edge, once a second.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var uiStarted by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            uiStarted = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(state.isPlaying, state.isLive, uiStarted) {
+        if (!uiStarted) return@LaunchedEffect
+        state.syncFromPlayer()
         while (isActive && (state.isPlaying || state.isLive)) {
-            state.syncFromPlayer()
             delay(if (state.upNextCountdown != null) 80 else if (state.isPlaying) 250 else 1_000)
+            state.syncFromPlayer()
         }
     }
     return state
