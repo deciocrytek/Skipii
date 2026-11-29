@@ -10,6 +10,8 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.9
+
 ### New
 - **Live streams.** Live streams now show up in Home, Subscriptions, search and channels with a red **LIVE** badge and how many are watching, and they play. Pause or go back up to an hour or so (as far as the stream allows) and you're told how far behind you are; **Go live** jumps back to now. +10 rests dimmed while you're at live. Home's **Live** chip is back.
 - **Live chat.** A stream's chat ticks in under the video; tap it for the full chat, with **Top chat** or **All**. Signed in, you can write in it. In fullscreen, the chat button lays the chat over the right edge of the video. Past streams replay their chat in step with the video.
