@@ -448,12 +448,12 @@ object InnerTube {
                     for (i in 0 until contents.length()) {
                         val item = contents.optJSONObject(i) ?: continue
                         item.optJSONObject("videoRenderer")?.let { o ->
-                            if (!isMembersOnly(o) && !isLive(o) && !isMovie(o)) parseVideoRenderer(o)?.let { add(SearchHit.Video(it)) }
+                            if (!isMembersOnly(o) && keepLive(o) && !isMovie(o)) parseVideoRenderer(o)?.let { add(SearchHit.Video(it)) }
                         }
                         item.optJSONObject("channelRenderer")?.let { o -> parseChannelHit(o)?.let(::add) }
                         item.optJSONObject("lockupViewModel")?.let { o ->
                             when (o.optString("contentType")) {
-                                "LOCKUP_CONTENT_TYPE_VIDEO" -> if (!isMembersOnly(o) && !isLive(o) && !isMovie(o)) parseLockup(o)?.let { add(SearchHit.Video(it)) }
+                                "LOCKUP_CONTENT_TYPE_VIDEO" -> if (!isMembersOnly(o) && keepLive(o) && !isMovie(o)) parseLockup(o)?.let { add(SearchHit.Video(it)) }
                                 "LOCKUP_CONTENT_TYPE_PLAYLIST" -> playlistOf("lockupViewModel", o)?.let { pl ->
                                     val owner = o.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
                                         ?.optJSONObject("metadata")?.collectStrings("content")
@@ -820,12 +820,12 @@ object InnerTube {
         var next: String? = null
         root.walk { key, obj ->
             when (key) {
-                // Members-only videos can't be played (anonymous extraction), live and upcoming
-                // streams neither (no live playback, as in search), and full movies/TV aren't
-                // wanted (Derek), so none of them is ever shown.
+                // Members-only videos can't be played (anonymous extraction) and full movies/TV aren't
+                // wanted (Derek), so neither is ever shown; live and scheduled streams only while
+                // Settings › Playback › Live streams is on (Live.kt).
                 "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "playlistVideoRenderer" ->
-                    if (!isMembersOnly(obj) && !isLive(obj) && !isMovie(obj)) parseVideoRenderer(obj)?.let { videos.putIfAbsent(it.id, it) }
-                "lockupViewModel" -> if (obj.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO" && !isMembersOnly(obj) && !isLive(obj) && !isMovie(obj)) {
+                    if (!isMembersOnly(obj) && keepLive(obj) && !isMovie(obj)) parseVideoRenderer(obj)?.let { videos.putIfAbsent(it.id, it) }
+                "lockupViewModel" -> if (obj.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO" && !isMembersOnly(obj) && keepLive(obj) && !isMovie(obj)) {
                     parseLockup(obj)?.let { videos.putIfAbsent(it.id, it) }
                 }
                 // Only the feed's own "load more" item (old and new names); chip filters
@@ -899,9 +899,9 @@ object InnerTube {
 
     /**
      * Home chips Skipii can't fill: "Your custom feed" is a prompt box with no videos (Derek,
-     * 6632.png), and "Live" is all live streams, which aren't played (6633.png).
+     * 6632.png), and "Live" (all live streams) only while live streams are turned off (6633.png; Live.kt).
      */
-    private val SKIPPED_CHIPS = listOf("Your custom feed", "Live")
+    private val SKIPPED_CHIPS get() = if (LiveSetting.show) listOf("Your custom feed") else listOf("Your custom feed", "Live")
 
     /**
      * A channel page (its Home tab selected): `twoColumnBrowseResultsRenderer.tabs[].tabRenderer`
@@ -954,9 +954,9 @@ object InnerTube {
         (o.optJSONObject("content") ?: o).walk { key, obj ->
             when (key) {
                 "videoRenderer", "gridVideoRenderer" ->
-                    if (!isMembersOnly(obj) && !isLive(obj) && !isMovie(obj)) parseVideoRenderer(obj)?.let { videos.putIfAbsent(it.id, it) }
+                    if (!isMembersOnly(obj) && keepLive(obj) && !isMovie(obj)) parseVideoRenderer(obj)?.let { videos.putIfAbsent(it.id, it) }
                 "lockupViewModel" -> when (obj.optString("contentType")) {
-                    "LOCKUP_CONTENT_TYPE_VIDEO" -> if (!isMembersOnly(obj) && !isLive(obj) && !isMovie(obj)) parseLockup(obj)?.let { videos.putIfAbsent(it.id, it) }
+                    "LOCKUP_CONTENT_TYPE_VIDEO" -> if (!isMembersOnly(obj) && keepLive(obj) && !isMovie(obj)) parseLockup(obj)?.let { videos.putIfAbsent(it.id, it) }
                     else -> playlistOf(key, obj)?.let { playlists.putIfAbsent(it.id, it) }
                 }
                 "shortsLockupViewModel", "reelItemRenderer" -> parseShortLockup(obj)?.let { shorts.putIfAbsent(it.id, it) }
@@ -1028,6 +1028,17 @@ object InnerTube {
      * channel is live now and its other videos play fine. Older renderers: BADGE_STYLE_TYPE_LIVE_NOW,
      * the time overlay styled LIVE / UPCOMING, or `upcomingEventData` (the markers NewPipe reads).
      */
+    /** Shown at all: not a live / scheduled stream, or live streams are turned on (Settings › Playback). */
+    internal fun keepLive(o: JSONObject): Boolean = LiveSetting.show || !isLive(o)
+
+    /**
+     * A scheduled stream or premiere (still to come): `upcomingEventData` {startTime} (captured 2026-11-27 on YouTube's
+     * Live channel, live_upcoming.json), the time overlay styled UPCOMING, or a lockup's UPCOMING badge.
+     */
+    internal fun isUpcoming(o: JSONObject): Boolean =
+        o.has("upcomingEventData") || o.collectStrings("style").any { it == "UPCOMING" } ||
+            o.optJSONObject("contentImage")?.collectStrings("text")?.any { it.equals("UPCOMING", ignoreCase = true) } == true
+
     internal fun isLive(o: JSONObject): Boolean {
         if (o.has("upcomingEventData")) return true
         if (o.collectStrings("style").any { it == "BADGE_STYLE_TYPE_LIVE_NOW" || it == "LIVE" || it == "UPCOMING" }) return true
@@ -1061,10 +1072,14 @@ object InnerTube {
         return movie
     }
 
+    private val COUNT_PART = Regex("^(?:[\\d.,]+\\s*[KMB]?|No)\\s+(?:views?|watching|waiting)\\b", RegexOption.IGNORE_CASE)
+
     private val CONTENT_RATING = Regex("^(G|PG|PG-13|R|NC-17|NR|TV-(Y|Y7|G|PG|14|MA))$")
 
     private fun parseVideoRenderer(o: JSONObject): VideoItem? {
         val id = o.optString("videoId").ifBlank { return null }
+        val live = isLive(o)
+        val upcoming = live && isUpcoming(o)
         val byline = o.optJSONObject("ownerText") ?: o.optJSONObject("shortBylineText") ?: o.optJSONObject("longBylineText")
         val channelRun = byline?.optJSONArray("runs")?.optJSONObject(0)
         val channelId = channelRun?.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
@@ -1087,10 +1102,13 @@ object InnerTube {
             channelUrl = channelId?.takeIf { it.startsWith("UC") }?.let { "https://www.youtube.com/channel/$it" },
             thumbnail = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             avatar = avatar?.let(::absoluteUrl),
-            durationSec = parseDuration(duration),
-            views = parseViews(o.text("viewCountText") ?: o.text("shortViewCountText") ?: infoRuns.firstOrNull { it.contains("view") }),
-            uploaded = o.text("publishedTimeText") ?: infoRuns.firstOrNull { it.contains("ago") },
+            durationSec = if (live) 0 else parseDuration(duration),
+            views = parseViews(o.text("viewCountText") ?: o.text("shortViewCountText") ?: infoRuns.firstOrNull { it.contains("view") || it.contains("watching") || it.contains("waiting") }),
+            uploaded = if (live) null else o.text("publishedTimeText") ?: infoRuns.firstOrNull { it.contains("ago") },
             feedback = feedbackOf(o),
+            live = live && !upcoming,
+            upcoming = upcoming,
+            startsAt = o.optJSONObject("upcomingEventData")?.optString("startTime")?.toLongOrNull() ?: 0L,
         )
     }
 
@@ -1108,17 +1126,24 @@ object InnerTube {
         }
         val avatar = meta.optJSONObject("image")?.collectStrings("url")?.firstOrNull()
         val duration = o.optJSONObject("contentImage")?.collectStrings("text")?.firstOrNull { DURATION.matches(it) }
+        val live = isLive(o)
+        val upcoming = live && isUpcoming(o)
+        // A live card says "8.5K watching" (or "… watching now"), a scheduled one "11 waiting" (and maybe "Scheduled for …").
+        // A count is a number then the word, so a channel called "The View" or "Birdwatching" stays the channel (Neon).
+        fun isCount(p: String) = COUNT_PART.containsMatchIn(p.trim())
         return VideoItem(
             id = id,
             title = title,
-            channel = parts.firstOrNull { !it.contains("view") && !it.contains("ago") }.orEmpty(),
+            channel = parts.firstOrNull { !isCount(it) && !it.contains("ago") && !it.startsWith("Scheduled for") && !it.startsWith("Premieres") }.orEmpty(),
             channelUrl = o.collectStrings("browseId").firstOrNull { it.startsWith("UC") }?.let { "https://www.youtube.com/channel/$it" },
             thumbnail = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             avatar = avatar?.let(::absoluteUrl),
-            durationSec = parseDuration(duration),
-            views = parseViews(parts.firstOrNull { it.contains("view") }),
-            uploaded = parts.firstOrNull { it.contains("ago") },
+            durationSec = if (live) 0 else parseDuration(duration),
+            views = parseViews(parts.firstOrNull { isCount(it) }),
+            uploaded = if (live) null else parts.firstOrNull { it.contains("ago") },
             feedback = feedbackOf(o),
+            live = live && !upcoming,
+            upcoming = upcoming,
         )
     }
 

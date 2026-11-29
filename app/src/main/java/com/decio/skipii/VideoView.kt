@@ -69,6 +69,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -443,6 +444,10 @@ fun VideoContent(
                 )
                 CaptionLayer(state, bottom = captionLift, alpha = controlsAlpha)
             }
+            // Fullscreen live chat (Derek: yes): a see-through column over the picture's right edge; touches pass through.
+            if (fullscreen && state.fullscreenChat && state.liveChat.entry?.off == false) {
+                LiveChatColumn(state.liveChat, Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.34f))
+            }
             // Where the burst has got to, while the controls (and their scrubber) are hidden. The
             // playback head on the edge (on-video controls) already shows it.
             if (edge == null) Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).graphicsLayer { alpha = peekAlpha }) {
@@ -546,6 +551,13 @@ fun VideoContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        // A stream's chat (live or replay) over the right edge, on and off.
+                        if (state.liveChat.entry?.off == false) {
+                            OverlayTile(
+                                stringResource(if (state.fullscreenChat) R.string.live_chat_hide else R.string.live_chat_show), enabled, tool, filled = state.fullscreenChat,
+                                onClick = { touched(); state.fullscreenChat = !state.fullscreenChat },
+                            ) { ink -> Icon(Icons.Rounded.ChatBubble, null, tint = ink, modifier = Modifier.size(tool * 0.46f)) }
+                        }
                     } else {
                         Spacer(Modifier.weight(1f))
                         // Audio only has no fullscreen, so it's offered in portrait only.
@@ -646,7 +658,11 @@ fun VideoContent(
                         size = if (fullscreen) 78.dp else 66.dp,
                         enabled = enabled,
                     ) { touched(); state.togglePlay() }
-                    OverlaySeek(1, enabled, seek) { touched(); state.seekBy(SeekStep.ms) }
+                    // Live at the edge: nothing ahead yet (dimmed).
+                    val atEdge = state.isLive && state.atLiveEdge
+                    Box(Modifier.graphicsLayer { alpha = if (atEdge) 0.4f else 1f }) {
+                        OverlaySeek(1, enabled && !atEdge, seek) { touched(); state.seekBy(SeekStep.ms) }
+                    }
                 }
                 // Times, the Ask pill, Next and fullscreen; under them the scrubber in fullscreen. In portrait
                 // the video's own bottom edge is the scrubber (VideoStage), so the row sits just clear of it.
@@ -656,7 +672,22 @@ fun VideoContent(
                 ) {
                     var scrubPreview by remember { mutableStateOf<Long?>(null) }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        if (state.isLive) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            // LIVE (red at the edge, tap = go live), then how far behind and, scrubbing, when that aired.
+                            LiveChip(state, enabled = enabled, onTap = { touched() })
+                            val landing = scrubPreview
+                            val behind = if (landing != null) (state.liveEdgeMs - landing).coerceAtLeast(0L) else state.liveBehindMs
+                            if (behind >= LiveBehindMs) {
+                                Text(
+                                    "  " + behindText(behind), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                                )
+                                val aired = if (landing != null) state.liveAiredAt(landing).takeIf { it > 0 }?.let(::airedAtText) else null
+                                Text(
+                                    " " + (aired?.let { "· $it" } ?: stringResource(R.string.live_behind_live)),
+                                    color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                             val shownMs = scrubPreview ?: state.positionMs
                             Text(formatDuration(shownMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text(
@@ -687,9 +718,10 @@ fun VideoContent(
                     if (fullscreen) {
                         Scrubber(
                             segments = if (SponsorBlock.enabled) state.segments.filter { it.action != SponsorBlock.Action.Off } else emptyList(),
-                            positionMs = state.positionMs,
-                            bufferedMs = state.bufferedMs,
-                            durationMs = state.durationMs,
+                            positionMs = state.shownPositionMs,
+                            bufferedMs = state.bufferedMs.coerceAtMost(state.seekSpanMs),
+                            // Live: the span ends at the live edge.
+                            durationMs = state.seekSpanMs,
                             enabled = enabled,
                             onPreview = { scrubPreview = it; touched() },
                             onSeek = { scrubPreview = null; state.seekTo(it); touched() },
@@ -700,6 +732,11 @@ fun VideoContent(
                             trackHeight = 3.dp,
                             chapters = state.details?.chapters.orEmpty().map { it.startMs },
                         )
+                        // Live: the window's two ends (screen 5): how long ago it reaches back, and now.
+                        if (state.isLive && state.durationMs > 0) Row(Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp)) {
+                            Text(windowStartText(state.durationMs), color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(stringResource(R.string.live_now), color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
                 if (fullscreen) SettingsDrop(state, drop == DropKind.Settings, dropAnchor, dropRoom, onClose = { drop = null })
@@ -1136,9 +1173,9 @@ fun Modifier.videoEdge(state: PlayerState, edge: EdgeScrub, enabled: Boolean, sh
         // Seen first (Initial pass): once this takes a gesture, the stage's drag and the video's taps see it consumed.
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val duration = state.durationMs
+            val duration = state.seekSpanMs
             if (duration <= 0L || down.position.y < size.height - EdgeGrabHeight.toPx()) return@awaitEachGesture
-            val knobX = size.width * (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+            val knobX = size.width * (state.shownPositionMs.toFloat() / duration).coerceIn(0f, 1f)
             val onKnob = abs(down.position.x - knobX) < EdgeKnobReach.toPx()
             var moved = Offset.Zero
             var chapter: String? = null
@@ -1178,7 +1215,7 @@ fun Modifier.videoEdge(state: PlayerState, edge: EdgeScrub, enabled: Boolean, sh
     return this.then(gestures).drawWithContent {
         drawContent()
         val a = shown().coerceIn(0f, 1f)
-        val duration = state.durationMs
+        val duration = state.seekSpanMs
         if (a <= 0f || duration <= 0L) return@drawWithContent
         val k = scale()
         scale(k, k, pivot = Offset(size.width / 2f, 0f)) {
@@ -1186,7 +1223,7 @@ fun Modifier.videoEdge(state: PlayerState, edge: EdgeScrub, enabled: Boolean, sh
             val h = line.dp.toPx()
             val top = size.height - h
             fun at(ms: Long) = w * (ms.toFloat() / duration).coerceIn(0f, 1f)
-            val played = edge.fraction?.let { it * w } ?: at(state.positionMs)
+            val played = edge.fraction?.let { it * w } ?: at(state.shownPositionMs)
             val cuts = chapters.map { at(it.startMs) }.filter { it > 0f && it < w }.sorted()
             val gap = EdgeChapterGap.toPx()
             // One stretch of the line, from x0 to x1, with the chapter gaps left open.
@@ -1200,7 +1237,7 @@ fun Modifier.videoEdge(state: PlayerState, edge: EdgeScrub, enabled: Boolean, sh
                 if (x1 > from) drawRect(color, Offset(from, top), Size(x1 - from, h), alpha = a)
             }
             span(Color.White.copy(alpha = 0.32f), 0f, w)
-            span(Color.White.copy(alpha = 0.45f), 0f, at(state.bufferedMs))
+            span(Color.White.copy(alpha = 0.45f), 0f, at(state.bufferedMs.coerceAtMost(duration)))
             span(c.primary, 0f, played)
             segments.forEach { seg ->
                 val x0 = at(seg.startMs)
@@ -1221,7 +1258,7 @@ private fun EdgeScrubPreview(state: PlayerState, edge: EdgeScrub) {
     val c = MaterialTheme.colorScheme
     val sheets = rememberStoryboardSheets(state)
     val fraction = edge.fraction ?: return
-    val duration = state.durationMs.coerceAtLeast(1L)
+    val duration = state.seekSpanMs.coerceAtLeast(1L)
     val ms = (fraction * duration).toLong()
     val board = state.details?.storyboards?.lastOrNull()
     Column(

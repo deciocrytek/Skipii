@@ -68,7 +68,7 @@ object WidgetUpdater {
     private const val CoalesceMs = 150L
     private var pending: Runnable? = null
 
-    private class Snapshot(val item: VideoItem?, val playing: Boolean, val positionMs: Long, val durationMs: Long, val next: VideoItem?)
+    private class Snapshot(val item: VideoItem?, val playing: Boolean, val positionMs: Long, val durationMs: Long, val next: VideoItem?, val live: Boolean = false)
 
     /** What to show, read on the main thread (the player lives there). */
     private fun snapshot(): Snapshot {
@@ -82,8 +82,10 @@ object WidgetUpdater {
                 )
             }
             val i = p.currentMediaItemIndex
-            val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-            return Snapshot(item(i), p.isPlaying, p.currentPosition, duration, if (i + 1 < p.mediaItemCount) item(i + 1) else null)
+            // A live stream has no length: its line shows LIVE and the bar stays full (Live.kt).
+            val live = p.isCurrentMediaItemLive
+            val duration = if (live) 0L else p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+            return Snapshot(item(i), p.isPlaying, p.currentPosition, duration, if (i + 1 < p.mediaItemCount) item(i + 1) else null, live)
         }
         val saved = SavedSession.load()
         val current = saved.firstOrNull()?.let { VideoItem(it.id, it.title, it.channel, null, it.thumbnail, null, it.durationSec, -1, null) }
@@ -133,7 +135,7 @@ object WidgetUpdater {
 
     private fun meta(s: Snapshot): String = listOfNotNull(
         s.item?.channel?.ifBlank { null },
-        if (s.durationMs > 0) "${formatDuration(s.positionMs)} / ${formatDuration(s.durationMs)}" else null,
+        if (s.live) str(R.string.live_badge) else if (s.durationMs > 0) "${formatDuration(s.positionMs)} / ${formatDuration(s.durationMs)}" else null,
     ).joinDots()
 
     private fun playerViews(context: Context, s: Snapshot, continuing: List<Pair<VideoItem, Long?>>, segments: List<SponsorBlock.Segment>, running: Boolean): RemoteViews {

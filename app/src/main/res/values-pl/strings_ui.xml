@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Shared ─────────────────────────────────────────────────────────── -->
+    <!-- Button after an error (a feed, a search, a channel, the playlists list). -->
+    <string name="ui_try_again">Spróbuj ponownie</string>
+    <!-- Accessibility label of a round back-arrow button at the top of a page. -->
+    <string name="ui_back">Wstecz</string>
+    <!-- Button that closes a page or message. -->
+    <string name="ui_close">Zamknij</string>
+    <!-- Button, ~20 characters: opens Google's sign-in page. -->
+    <string name="ui_sign_in_with_google">Zaloguj się przez Google</string>
+    <!-- Name of the account's built-in playlist of videos saved for later (YouTube's "Watch later"). -->
+    <string name="ui_watch_later">Do obejrzenia później</string>
+    <!-- Name of the account's built-in playlist of liked videos. -->
+    <string name="ui_liked_videos">Polubione filmy</string>
+
+    <!-- ── Long-press options on a video ──────────────────────────────────── -->
+    <string name="ui_play_next">Odtwórz jako następny</string>
+    <string name="ui_add_to_queue">Dodaj do kolejki</string>
+    <string name="ui_save_to_watch_later">Zapisz w „Do obejrzenia później”</string>
+    <!-- Option and the title of the sheet listing the account's playlists. -->
+    <string name="ui_save_to_playlist">Zapisz na playliście</string>
+    <string name="ui_share">Udostępnij</string>
+
+    <!-- ── Save to playlist sheet ─────────────────────────────────────────── -->
+    <!-- Accessibility label of the check on a playlist that holds the video. -->
+    <string name="ui_saved">Zapisano</string>
+    <!-- Playlist privacy, a small chip (~10 characters) and the line under a playlist's name. -->
+    <string name="ui_privacy_private">Prywatna</string>
+    <string name="ui_privacy_unlisted">Niepubliczna</string>
+    <string name="ui_privacy_public">Publiczna</string>
+    <string name="ui_new_playlist">Nowa playlista</string>
+    <!-- Hint inside the empty name field of a new playlist. -->
+    <string name="ui_playlist_name">Nazwa playlisty</string>
+    <!-- Small button (~10 characters) that creates the new playlist. -->
+    <string name="ui_create">Utwórz</string>
+
+    <!-- ── Queue ──────────────────────────────────────────────────────────── -->
+    <!-- Card under the player: "Queue · 3" = 3 videos queued (%1$s). Keep short. -->
+    <plurals name="ui_queue_count">
+        <item quantity="one">Kolejka · %1$s</item>
+        <item quantity="few">Kolejka · %1$s</item>
+        <item quantity="many">Kolejka · %1$s</item>
+        <item quantity="other">Kolejka · %1$s</item>
+    </plurals>
+    <!-- Small button (~8 characters) that empties the queue. -->
+    <string name="ui_clear">Wyczyść</string>
+    <!-- Title of the queue sheet. -->
+    <string name="ui_queue">Kolejka</string>
+    <!-- Accessibility label of the X on a queued video. -->
+    <string name="ui_remove_from_queue">Usuń z kolejki</string>
+    <string name="ui_queue_empty">Kolejka jest pusta. Naciśnij i przytrzymaj film, aby go dodać.</string>
+
+    <!-- ── Account sheet: settings ────────────────────────────────────────── -->
+    <!-- Line under the SponsorBlock switch. -->
+    <string name="ui_sponsorblock_line">Pomijaj lokowanie sponsorów i inne fragmenty</string>
+    <!-- Required credit under the SponsorBlock settings; keep "sponsor.ajay.app" and "CC BY-NC-SA 4.0" as they are. -->
+    <string name="ui_sponsorblock_credit">Fragmenty z SponsorBlock (sponsor.ajay.app), projektu społeczności. Dane na licencji CC BY-NC-SA 4.0.</string>
+    <string name="ui_player_controls">Sterowanie odtwarzaczem</string>
+    <!-- Line under "Player controls" when the controls live in the bottom pill. -->
+    <string name="ui_player_controls_in_bar_line">Na pasku odtwarzania u dołu odtwarzacza</string>
+    <!-- Line under "Player controls" when the controls are drawn over the video. -->
+    <string name="ui_player_controls_on_video_line">Na filmie; aby przewijać, przeciągnij suwak przy jego dolnej krawędzi</string>
+    <!-- Chips (~14 characters): where the player's controls live. -->
+    <string name="ui_player_controls_pill">Pasek na dole</string>
+    <string name="ui_player_controls_on_video">Na filmie</string>
+    <!-- Title of the Shorts setting (YouTube's short vertical videos; use YouTube's own name for them in your language). -->
+    <string name="ui_shorts">Shorts</string>
+    <string name="ui_shorts_on_line">Pokazuj kartę Shorts</string>
+    <string name="ui_shorts_off_line">Karta Shorts jest ukryta, a Shorts nie są wczytywane</string>
+    <string name="ui_appearance">Wygląd</string>
+    <!-- Theme mode chips (~10 characters). -->
+    <string name="ui_mode_system">Systemowy</string>
+    <string name="ui_mode_light">Jasny</string>
+    <string name="ui_mode_dark">Ciemny</string>
+    <!-- Theme taken from the phone's wallpaper colours; label under a 56 dp swatch, keep short (~10 characters). -->
+    <string name="ui_theme_wallpaper">Tapeta</string>
+    <!-- Accessibility label of the check on the selected theme. -->
+    <string name="ui_selected">Wybrano</string>
+
+    <!-- ── Sign-in ────────────────────────────────────────────────────────── -->
+    <!-- Accessibility label of the X that leaves the sign-in page. -->
+    <string name="ui_cancel">Anuluj</string>
+    <string name="ui_sign_in_title">Zaloguj się w YouTube</string>
+    <!-- Under the title of the sign-in page; keep "accounts.google.com" as it is. -->
+    <string name="ui_sign_in_line">accounts.google.com · przechowywane w postaci zaszyfrowanej na tym telefonie</string>
+    <string name="ui_sign_in_error">Zalogowano, ale YouTube nie odpowiedział. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="ui_finishing_sign_in">Kończenie logowania…</string>
+    <!-- Accessibility label of the account button when signed out. -->
+    <string name="ui_sign_in">Zaloguj się</string>
+    <string name="ui_account_pitch_title">Twój YouTube bez reklam</string>
+    <string name="ui_account_pitch_body">Zaloguj się, aby widzieć swoje rekomendacje, subskrypcje, historię i playlisty. Polubienia, subskrypcje, „Do obejrzenia później” i historia oglądania synchronizują się z Twoim kontem.</string>
+    <string name="ui_sign_out">Wyloguj się</string>
+
+    <!-- ── Home / Subscriptions / Library ─────────────────────────────────── -->
+    <string name="ui_home_signed_out_title">Twoje rekomendacje, bez reklam</string>
+    <string name="ui_home_signed_out_body">Zaloguj się przez Google, aby zobaczyć swoją stronę główną YouTube, albo po prostu wyszukuj.</string>
+    <!-- Text link under "Sign in with Google" on Home when signed out. -->
+    <string name="ui_search_instead">Przejdź do wyszukiwania</string>
+    <!-- Page title (large header). -->
+    <string name="ui_subscriptions_title">Subskrypcje</string>
+    <string name="ui_subscriptions_signed_out_title">Twoje subskrypcje</string>
+    <string name="ui_subscriptions_signed_out_body">Zaloguj się przez Google, aby widzieć nowe filmy z subskrybowanych kanałów.</string>
+    <!-- Page title (large header). -->
+    <string name="ui_library_title">Biblioteka</string>
+    <string name="ui_library_signed_out_title">Twoja biblioteka</string>
+    <string name="ui_library_signed_out_body">Zaloguj się przez Google, aby mieć dostęp do historii, „Do obejrzenia później”, polubionych filmów i playlist.</string>
+    <!-- Section title in Library: videos watched. -->
+    <string name="ui_history">Historia</string>
+    <string name="ui_history_empty">Nic jeszcze nie obejrzano.</string>
+    <!-- Section title in Library. -->
+    <string name="ui_playlists">Playlisty</string>
+    <string name="ui_playlist_empty_title">Nic tu jeszcze nie ma</string>
+    <string name="ui_playlist_empty_body">Filmy dodane do tej playlisty pojawią się tutaj.</string>
+
+    <!-- ── Search ─────────────────────────────────────────────────────────── -->
+    <!-- Page title (large header). -->
+    <string name="ui_search_title">Szukaj</string>
+    <!-- Hint inside the empty search field. -->
+    <string name="ui_search_hint">Szukaj w YouTube</string>
+    <!-- Accessibility label of the X that empties the search field. -->
+    <string name="ui_clear_search">Wyczyść</string>
+    <string name="ui_search_error_title">Nie udało się wczytać wyników</string>
+    <string name="ui_search_intro_title">Wyszukiwanie bez reklam</string>
+    <string name="ui_search_intro_body">Wyniki odtwarzają się od razu, bez reklam i bez logowania.</string>
+    <string name="ui_search_nothing_found">Nic nie znaleziono</string>
+    <!-- %1$s = what was searched for. -->
+    <string name="ui_search_no_match">Brak filmów pasujących do „%1$s”.</string>
+    <string name="ui_recent_searches">Ostatnie wyszukiwania</string>
+    <!-- Text link beside "Recent searches". -->
+    <string name="ui_clear_all">Wyczyść wszystko</string>
+    <!-- Accessibility label of the X on a past search. -->
+    <string name="ui_remove_search">Usuń</string>
+
+    <!-- ── Channel page and feeds ─────────────────────────────────────────── -->
+    <string name="ui_subscription_error">Nie udało się zaktualizować subskrypcji.</string>
+    <string name="ui_channel_error_title">Nie udało się wczytać kanału</string>
+    <!-- Section title on a channel page: its uploads. -->
+    <string name="ui_videos">Filmy</string>
+    <!-- The order of a channel's Videos tab, three small chips (~12 characters each): newest first, most viewed first, oldest first. -->
+    <string name="ui_channel_sort_latest">Najnowsze</string>
+    <string name="ui_channel_sort_popular">Popularne</string>
+    <string name="ui_channel_sort_oldest">Najstarsze</string>
+    <!-- Link at the end of a shelf's title on a channel's Home tab (~12 characters). -->
+    <string name="ui_see_all">Wszystkie</string>
+    <!-- Titles of YouTube's own shelves on a channel's Home tab. -->
+    <string name="ui_channel_popular_videos">Popularne filmy</string>
+    <string name="ui_channel_featured_channels">Polecane kanały</string>
+    <!-- A channel tab with nothing in it ("Shorts" is YouTube's name, keep it). -->
+    <string name="ui_channel_no_videos">Ten kanał nie opublikował jeszcze żadnych filmów.</string>
+    <string name="ui_channel_no_shorts">Ten kanał nie opublikował jeszcze żadnych Shorts.</string>
+    <string name="ui_channel_no_playlists">Ten kanał nie ma publicznych playlist.</string>
+    <string name="ui_feed_error_title">Nie udało się wczytać</string>
+    <!-- Shown when an account feed fails because the session ended. -->
+    <string name="ui_signed_out_error">Wylogowano Cię.</string>
+    <!-- Home, a category chip whose page had no videos. %1$s = the chip's name. -->
+    <string name="ui_chip_empty_title">Nic tu nie ma</string>
+    <string name="ui_chip_empty_body">YouTube nie przesłał żadnych filmów dla „%1$s”.</string>
+    <string name="ui_not_interested">Nie interesuje mnie to</string>
+    <string name="ui_dont_recommend_channel">Nie polecaj kanału</string>
+    <plurals name="ui_seek_back">
+        <item quantity="one">Wstecz o %1$s sekundę</item>
+        <item quantity="few">Wstecz o %1$s sekundy</item>
+        <item quantity="many">Wstecz o %1$s sekund</item>
+        <item quantity="other">Wstecz o %1$s sekundy</item>
+    </plurals>
+    <plurals name="ui_seek_forward">
+        <item quantity="one">Do przodu o %1$s sekundę</item>
+        <item quantity="few">Do przodu o %1$s sekundy</item>
+        <item quantity="many">Do przodu o %1$s sekund</item>
+        <item quantity="other">Do przodu o %1$s sekundy</item>
+    </plurals>
+    <string name="ui_play_all">Odtwórz wszystkie</string>
+    <string name="ui_shuffle">Odtwarzaj losowo</string>
+    <string name="ui_remove">Usuń</string>
+    <string name="ui_remove_from_watch_later">Usuń z „Do obejrzenia później”</string>
+    <string name="ui_remove_from_playlist">Usuń z „%1$s”</string>
+    <string name="ui_removed_from">Usunięto z „%1$s”</string>
+    <string name="ui_remove_failed">Nie udało się usunąć z „%1$s”</string>
+    <string name="ui_queued_badge">W kolejce #%1$s</string>
+    <string name="ui_continue_watching">Oglądaj dalej</string>
+    <string name="ui_remaining_under_min">Zostało &lt;1 min</string>
+    <string name="ui_remaining_min">Zostało %1$s min</string>
+    <string name="ui_remaining_hr">Zostało %1$s godz.</string>
+    <string name="ui_remaining_hr_min">Zostało %1$s godz. %2$s min</string>
+    <plurals name="ui_queue_videos_count">
+        <item quantity="one">%1$s film</item>
+        <item quantity="few">%1$s filmy</item>
+        <item quantity="many">%1$s filmów</item>
+        <item quantity="other">%1$s filmu</item>
+    </plurals>
+    <string name="ui_duration_under_min">&lt;1 min</string>
+    <string name="ui_duration_min">%1$s min</string>
+    <string name="ui_duration_hr">%1$s godz.</string>
+    <string name="ui_duration_hr_min">%1$s godz. %2$s min</string>
+    <string name="ui_reorder_queue">Zmień kolejność</string>
+    <string name="ui_up_next_in">Następny za %1$s s</string>
+
+    <!-- Search inside Watch later / Liked videos / History (ListSearch.kt) -->
+    <string name="ui_search_in_list">Szukaj w „%1$s”</string>
+    <string name="ui_search_history">Szukaj w ostatniej historii</string>
+    <string name="ui_search_history_note">YouTube przeszukuje tylko ostatnią historię</string>
+    <string name="ui_search_found_so_far">Znaleziono do tej pory: %1$s…</string>
+    <string name="ui_search_count_of">%1$s z %2$s</string>
+    <string name="ui_search_no_matches">Brak wyników</string>
+    <string name="ui_search_no_matches_in">Nic w „%1$s” nie pasuje do „%2$s”.</string>
+    <string name="ui_search_history_no_matches">Nic w ostatniej historii nie pasuje do „%1$s”.</string>
+    <string name="ui_search_load_failed">Nie udało się wczytać całej zawartości „%1$s”</string>
+</resources>

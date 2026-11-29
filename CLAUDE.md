@@ -560,7 +560,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   WorkManager won't run periodic work early even with `cmd jobscheduler run -f`. NOT verified (needs Derek's account):
   bells read from his pages / FEchannels, `setBell` accepted, the Subscriptions-feed fallback, the Shorts card's key.
 - 0.5.79 languages (2026-11-02, Derek; GitHub #23, Spanish users): Skipii in English + Spanish, Portuguese (BR, `values-pt`),
-  French, German, Italian, Indonesian (`values-in`), Turkish, Vietnamese, Russian, Arabic, Hindi, Japanese. `AppLanguage`
+  French, Polish (0.6.9), German, Italian, Indonesian (`values-in`), Turkish, Vietnamese, Russian, Arabic, Hindi, Japanese. `AppLanguage`
   (Language.kt): the phone's language or a pick from the account sheet's Language card (first card; a drop-down, 0.5.80, each language
   named in itself). Android 13+ = the system per-app language (`LocaleManager`, `res/xml/locales_config.xml`, also in Settings ›
   Apps › Skipii › Language; Android recreates the window); below = prefs "language" + `attachBaseContext` wrap + `recreate()`.
@@ -573,7 +573,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   per area: video_, shorts_, bar_, player_, comments_/captions_, ui_, app_) and `strings.xml` (shared). In a composition use
   `stringResource`; elsewhere `str(R.string.x)` / `plural(R.plurals.x, n)` (Language.kt, the app's current language). Never keep
   translated text in something built once (enums, objects): keep a `@StringRes` and resolve where shown. Placeholders are
-  always `%N$s`, never `%d` (Resources format %d with Arabic-Indic digits). New strings need all 12 translations (same names,
+  always `%N$s`, never `%d` (Resources format %d with Arabic-Indic digits). New strings need all 13 translations (same names,
   same placeholders; check with a script). Caption "Foreign" mode and language names follow the app's language. Verified on
   skipii_qa (Android 16): picker → Spanish, feeds/player/bar/tabs, Arabic search line, release (R8) playback in Spanish.
   NOT verified: Android 12 and below (the prefs path), signed-in screens in other languages, every translation on screen.
@@ -1159,6 +1159,63 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   --package com.google.android.youtube true|false`, `pm set-app-links-user-selection --user 0 --package com.skipii false all`.
   Verified on skipii_qa (debug): status + both steps through Android's pages, ✓ after, youtu.be?t= / m. / embed open in Skipii.
   NOT verified: Derek's Pixel, One UI's wording of those pages.
+- 0.6.8 live streams (2026-11-27, Derek: "build all 4, everything in the mockup" — `docs/design/live-streams.html` / `.md`;
+  his answers: show live by default, chat in fullscreen too, Skipii's OWN reminders). Live.kt (setting, `LiveSchedule`,
+  `LiveReminders`, wording, `Player.liveBehindMs`), LiveChat.kt (feed, `LiveChatState`, card / panel / fullscreen column),
+  LiveUi.kt (badges, Notify me, `UpcomingStage`, `GoLivePill`, `LiveChip`). PLAYBACK = YouTube's HLS playlist
+  (`StreamInfo.hlsUrl`, YouTubeMediaSourceFactory.liveSource), NOT the DASH manifest: signed out its segment links 403
+  ~45 s after extraction (no PO token) while HLS's kept working 4+ min (probed on CNN with /tmp linklife script; the
+  DASH version drained, hit BEHIND_LIVE_WINDOW and took 23 s to recover). Cost: the rewind window is the HLS playlist's
+  (~1 h CNN/FOX, ~35 s ABC), not DASH's 4 h. DASH only without HLS. The iOS client stays off (`dashMpdUrl`/`hlsUrl` come
+  anyway). `LiveConfiguration` target = 3 segments + 1 s (16 s at 5 s segments). Quality: `LiveHlsParsers` keeps the picked
+  variant (nearest below) and drops what DecoderLimits refused, every audio rendition, no subtitle group (YouTube's live
+  WebVTT segments came back EMPTY — live captions not built). Feeds: `InnerTube.keepLive` (setting on) replaces the old
+  drop; `isUpcoming` = upcomingEventData / UPCOMING overlay; VideoItem `live` / `upcoming` / `startsAt` (views = watching /
+  waiting; lockups count "watching"/"waiting" parts). Home's Live chip only skipped while the setting is off. Live rules in
+  the service: no ResumeStore spot (watched after 60 s played), no SponsorBlock lookup, 1× at start and `LiveGuard` drops a
+  >1× speed to 1× at the edge, BEHIND_LIVE_WINDOW → seekToDefaultPosition, WatchTimeReporter start ping only,
+  StreamRecoverer counts time (not position) and resumes at the edge when it was there, live activity chip "LIVE"
+  (setShortCriticalText). UI: `PlayerState.isLive / liveBehindMs / atLiveEdge (< LiveBehindMs 12 s) / goLive()`; positions
+  are the window's; a forward seek to the edge = goLive; +step dimmed at the edge (bar + overlay); the bar's line = position /
+  `seekSpanMs` with a dot past its end (red at live, grey behind); "2:14 behind · Go live" floats over the bar (`GoLivePill`, on the video
+  while a panel covers the bar); scrub label "−12:30" + aired time; fullscreen/on-video overlay: `LiveChip` + "−12:30 behind
+  live", "1 hr. ago … Now" under the scrubber; TV/tabletop/widget/mini-player show LIVE. Details line "1.4K watching (red) ·
+  Started 5 months ago" (`liveSince` = NewPipe uploadDate: a 24/7 stream's broadcast start). No Download for live; no
+  queue/download for scheduled. CHAT: watch page `conversationBar.liveChatRenderer` (CommentFeed.load passes it on with the
+  watching count) → `live_chat/get_live_chat` (postAny; ~10 s pages, messages let out evenly over the wait); the first
+  answer's header holds the full Top / All tokens (the watch page's are stubs that 400 alone); replays
+  `get_live_chat_replay` with `playerOffsetMs`, re-asked on a seek outside what's fetched; polled only while the card /
+  panel / column is on screen (`AttachChat`); watching count from `updated_metadata` every 30 s. Sending (signed in) =
+  `live_chat/send_message` with the actionPanel's sendLiveChatMessageEndpoint params — NOT verified (no account here).
+  Card replaces the comments card when comments are off (live), above it on replays. SCHEDULED: NewPipe throws
+  LIVE_STREAM_OFFLINE (`LiveSchedule.isOffline`); `PlayerState.waitForStart` asks `player` (WEB, anonymous) for
+  `scheduledStartTime`, again a minute before and every 15 s after, then opens it. Reminders: prefs "live_reminders",
+  WorkManager unique "live-reminder-<id>" at the start time, network; begun → "X is live now" (channel "Live reminders",
+  high importance), moved later → rescheduled, not begun → every 90 s for 30 min then "is starting"; tap = NewVideos extras.
+  Debug: `am broadcast -n com.skipii/com.decio.skipii.DebugSeed --es live_reminder <live id>` fires one now. Tests:
+  `LiveStreamsTest` (captures live_*.json). Verified on skipii_qa (debug): CNN/FOX play (480p→1080p), pause 45 s → "0:52
+  behind", Go live, chat card/panel/Top·All/fullscreen column, chat replay on a past stream, LIVE cards in search, scheduled
+  page + Notify me + reminder notification + tap opens it. NOT verified: sending chat, Super Chat look (none captured), a
+  scheduled stream actually turning live while open, upcoming LOCKUP cards (only videoRenderer captured), signed-in Home's
+  Live chip, Derek's 5G (bot check), the TV / tabletop pieces on screen.
+  Neon's audit (Derek: "have neon double check"; 25 findings, then two re-checks, all fixed; /tmp/neon-live-*.md): the edge
+  is the WINDOW'S DEFAULT POSITION (`liveEdgeMs`, `liveBehindMs` = edge − position; the wall-clock offset only once a pause
+  outlasted the window) — never position + behind, never the phone clock; bars/scrubbers span window start → edge
+  (`seekSpanMs`) and draw "now" at the edge while at live (`shownPositionMs`; a ~35 s window put the edge mid-bar). A rebuilt
+  live item (fresh links, quality, decoder step-down) goes back with `reopenLiveAt(index, airedAt, mediaId, staleUid)`: the
+  edge, or the same moment once the NEW window (not the replaced one, `windowUidAt` before replacing) says where it starts.
+  "Was at the edge" for a recovery = `LiveEdgeWatch` (LiveGuard notes it each second while playing; cleared on pause /
+  transition, renoted on seek). `isLive` = details' word, the card's until then. Seek back never snaps to live; Go live
+  from a scrub keeps play/pause. LiveGuard: ≤ 3 window recoveries a minute, shows the spinner via StreamRecovery. Reminders:
+  `LiveStatus.Gone` (ERROR/UNPLAYABLE), no answer (bot check's LOGIN_REQUIRED without details) = retry (≤ 12 tries), re-read
+  after the request (removed meanwhile = stop), `dueSince` for ones with no time, worker reschedules with APPEND_OR_REPLACE.
+  Chat: per-video send job, drip only new messages, expired token → start over, author bans applied, replay throttled (3 s,
+  quiet stretch +20 s) and capped (3,000), Super Chat colour fallback. Lockup counts by `COUNT_PART` (number + views /
+  watching / waiting), so "The View" stays a channel.
+- 0.6.9 Polish (2026-11-28, Derek): `values-pl` (every strings file; plurals one/few/many/other, `other` = genitive singular
+  for fractions; counts "1,2 tys." / "mln" / "mld"), `Choice("pl", "Polski")` after Italian, `locales_config.xml`. Language
+  names keep the app's capital first letter ("Gdy język to nie Polski"), as in the other languages. Verified on skipii_qa
+  (release): Home, Settings, the Language list, playback in Polish. NOT verified: every Polish string on screen.
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)
@@ -1261,6 +1318,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
 - `CaptionsUi.kt` — `CaptionLayer` (on the picture), `captionOptions`, `CaptionsSheet`, `TranscriptPanel`, the account card.
 - `Shorts.kt` — `ShortsState` (feed, preloading player pool, glass sampling), `ShortsScreen` (pager), `ShortsBar` (glass bar).
 - `ShortsBank.kt` — the 10 unseen shorts kept whole on disk (cache, manifests, index); every Shorts player reads through it.
+- `Live.kt` (`LiveSetting`, `LiveSchedule`, `LiveReminders`, live wording), `LiveChat.kt` (live chat + replay: feed, state, card, panel, fullscreen column), `LiveUi.kt` (LIVE / Upcoming badges, Notify me, countdown, Go live, LIVE chip).
 - `LiveActivity.kt` — `LiveControls` (setting, on-screen flag) and `LiveActivity` (the service's Live Update notification).
 - `Crash.kt` — `CrashLog`: uncaught-exception reports + Android's exit reasons (the end of the problem report).
 - `Diagnostics.kt` — `AppLog` (the notebook every log line goes through), `PlaybackDiagnostics` (engine notes), `ProblemReport` + `StuckNote`.

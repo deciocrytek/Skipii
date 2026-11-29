@@ -648,6 +648,8 @@ fun SkipiiApp() {
             LocalVideoSurface provides if (pip.active) NoVideoSurface else sharedSurface,
             LocalPictureInPicture provides pip,
             LocalVideoMenu provides { optionsPlaylist = null; optionsFor = it },
+            // Messages from a card (a reminder set or removed, Live.kt).
+            LocalMessage provides { player.actionMessage = it },
             // Swiping a card right queues it (Swipe.kt); a TV remote can't swipe.
             LocalQueueAdd provides if (tv) null else queueAdd,
             LocalQueueIndex provides queueIndex,
@@ -997,7 +999,7 @@ fun SkipiiApp() {
             PlayerSheet.Quality -> QualitySheet(player, onDismiss = { player.sheet = null })
             PlayerSheet.Speed -> SpeedSheet(player, onDismiss = { player.sheet = null })
             PlayerSheet.Audio -> AudioSheet(player, onDismiss = { player.sheet = null })
-            PlayerSheet.Comments, PlayerSheet.Transcript -> Unit // a panel inside the player (PlayerScreen)
+            PlayerSheet.Comments, PlayerSheet.Transcript, PlayerSheet.Chat -> Unit // a panel inside the player (PlayerScreen)
             PlayerSheet.Captions -> CaptionsSheet(player, onDismiss = { player.sheet = null }, onTranscript = { player.sheet = PlayerSheet.Transcript })
             PlayerSheet.Queue -> QueueSheet(player, onDismiss = { player.sheet = null })
             null -> Unit

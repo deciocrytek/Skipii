@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="one">%1$s viendo</item>
+        <item quantity="many">%1$s viendo</item>
+        <item quantity="other">%1$s viendo</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$s esperando</item>
+        <item quantity="many">%1$s esperando</item>
+        <item quantity="other">%1$s esperando</item>
+    </plurals>
+    <string name="live_badge">EN VIVO</string>
+    <string name="live_upcoming">Próximamente</string>
+    <string name="live_started">Empezó %1$s</string>
+    <string name="live_scheduled_for">Programado para %1$s</string>
+    <string name="live_countdown_days">%1$s d %2$s</string>
+    <string name="live_starts_in">Empieza en</string>
+    <string name="live_starting_soon">Empieza pronto</string>
+    <string name="live_notify_me">Avisarme</string>
+    <string name="live_notify_me_long">Avisarme cuando empiece</string>
+    <string name="live_notify_set">Recordatorio listo</string>
+    <string name="live_notify_note">Skipii te avisará a las %1$s, con o sin sesión iniciada.</string>
+    <string name="live_notify_note_unknown">Skipii te avisará cuando empiece, con o sin sesión iniciada.</string>
+    <string name="live_notify_added">Recibirás una notificación cuando empiece</string>
+    <string name="live_notify_removed">Recordatorio quitado</string>
+    <string name="live_notify_allow">Permite las notificaciones para recibir recordatorios</string>
+    <string name="live_go_live">Ir al directo</string>
+    <string name="live_behind">%1$s de retraso</string>
+    <string name="live_behind_live">por detrás del directo</string>
+    <string name="live_now">Ahora</string>
+    <string name="live_reminder_channel">Recordatorios de directos</string>
+    <string name="live_reminder_channel_description">Cuando empieza un directo del que pediste aviso</string>
+    <string name="live_reminder_live">%1$s está en directo</string>
+    <string name="live_reminder_starting">%1$s está empezando</string>
+    <string name="live_chat">Chat en vivo</string>
+    <string name="live_chat_replay">Repetición del chat</string>
+    <string name="live_chat_top">Chat destacado</string>
+    <string name="live_chat_all">Todo</string>
+    <string name="live_chat_newest">Ir a lo más reciente</string>
+    <string name="live_chat_hint">Chatear como %1$s…</string>
+    <string name="live_chat_hint_plain">Escribe algo…</string>
+    <string name="live_chat_sign_in">Inicia sesión para chatear</string>
+    <string name="live_chat_off">El chat está desactivado en este directo</string>
+    <string name="live_chat_waiting">Esperando mensajes…</string>
+    <string name="live_chat_failed">No se pudo cargar el chat</string>
+    <string name="live_chat_send">Enviar</string>
+    <string name="live_chat_send_failed">No se pudo enviar tu mensaje</string>
+    <string name="live_chat_cant_send">Solo algunas personas pueden escribir en este chat</string>
+    <string name="live_chat_close">Cerrar chat</string>
+    <string name="live_chat_show">Mostrar chat</string>
+    <string name="live_chat_hide">Ocultar chat</string>
+    <string name="live_setting">Directos</string>
+    <string name="live_setting_on">Se muestran en los feeds y la búsqueda, con los programados</string>
+    <string name="live_setting_off">Ocultos en todas partes</string>
+</resources>

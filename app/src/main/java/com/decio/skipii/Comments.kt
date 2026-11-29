@@ -118,6 +118,8 @@ import kotlinx.coroutines.launch
 class CommentsState(private val scope: CoroutineScope) {
     /** The watch page the first comments come from also carries the video's chapters. */
     var onChapters: ((videoId: String, chapters: List<Chapter>) -> Unit)? = null
+    /** The first page's word on the video's live chat (LiveChat.kt). */
+    var onLiveChat: ((videoId: String, chat: LiveChatEntry?, watching: Long) -> Unit)? = null
 
     /** The video these comments are under. */
     var videoId: String? = null
@@ -205,6 +207,7 @@ class CommentsState(private val scope: CoroutineScope) {
                     newest = page.sorts.firstOrNull { it.selected }?.newest == true
                     arrived(page.comments)
                     if (page.chapters.isNotEmpty()) onChapters?.invoke(id, page.chapters)
+                    onLiveChat?.invoke(id, page.liveChat, page.watching)
                 }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it

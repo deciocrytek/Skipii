@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Search (0.6.0) ─────────────────────────────────────────────────── -->
+    <string name="search_type_all">Wszystkie</string>
+    <string name="search_type_videos">Filmy</string>
+    <string name="search_type_channels">Kanały</string>
+    <string name="search_type_playlists">Playlisty</string>
+    <string name="search_filters">Filtry</string>
+    <string name="search_date">Data przesłania</string>
+    <string name="search_date_any">Dowolny czas</string>
+    <string name="search_date_today">Dzisiaj</string>
+    <string name="search_date_week">W tym tygodniu</string>
+    <string name="search_date_month">W tym miesiącu</string>
+    <string name="search_date_year">W tym roku</string>
+    <string name="search_length">Długość</string>
+    <string name="search_length_any">Dowolna długość</string>
+    <string name="search_length_short">Poniżej 3 min</string>
+    <string name="search_length_medium">3–20 min</string>
+    <string name="search_length_long">Ponad 20 min</string>
+    <string name="search_sort">Kolejność</string>
+    <string name="search_sort_relevance">Trafność</string>
+    <string name="search_sort_popularity">Popularność</string>
+    <string name="search_reset">Resetuj</string>
+    <string name="search_apply">Pokaż wyniki</string>
+    <string name="search_videos_only_note">Data przesłania, długość i kolejność dotyczą tylko filmów.</string>
+    <string name="search_channel">Kanał</string>
+    <string name="search_playlist">Playlista</string>
+    <!-- The arrow on a suggestion that copies it into the field (for screen readers). -->
+    <string name="search_fill">Wstaw „%1$s”</string>
+    <string name="search_more_failed">Nie udało się wczytać więcej wyników</string>
+    <string name="search_clear_filters">Wyczyść filtry</string>
+    <string name="search_no_match_filtered">Brak wyników dla „%1$s” z tymi filtrami.</string>
+    <string name="search_remove_filter">Usuń %1$s</string>
+</resources>

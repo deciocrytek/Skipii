@@ -340,8 +340,15 @@ private fun BoxScope.TvControls(
     ) {
         val shownMs = scrubMs ?: state.positionMs
         Row(Modifier.padding(horizontal = TvSide), verticalAlignment = Alignment.CenterVertically) {
+            if (state.isLive) {
+                // Live: LIVE (red at the edge) and how far behind it the remote has gone.
+                LiveChip(state)
+                val behind = if (scrubMs != null) (state.liveEdgeMs - shownMs).coerceAtLeast(0L) else state.liveBehindMs
+                if (behind >= LiveBehindMs) Text("  " + behindText(behind), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            } else {
             Text(formatDuration(shownMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(" / " + formatDuration(state.durationMs), color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
             state.chapterAt(shownMs)?.let {
                 Text(" · $it", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
@@ -601,7 +608,7 @@ private fun TvMoreCard(video: VideoItem, enabled: Boolean, onClick: () -> Unit) 
     Column(Modifier.width(212.dp).pressable(enabled = enabled, focusedScale = 1.07f, focusCorner = 16.dp, onClick = onClick)) {
         Box {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 16)
-            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(7.dp), small = true)
+            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(7.dp), small = true)
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(8.dp))

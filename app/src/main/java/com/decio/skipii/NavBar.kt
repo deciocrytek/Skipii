@@ -419,9 +419,9 @@ internal fun NavPill(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BarAudioOnly(player, enabled = controlsActive, modifier = Modifier.barEnter(progress, KeyEnterStart).then(scrubFade))
-                    SeekButton(-1, player, progress, anchors, burst, controlsActive, onSeek = { if (player.durationMs > 0L) bar.pulseTicker() }, modifier = Modifier.width(SeekSlotWidth).then(scrubFade))
+                    SeekButton(-1, player, progress, anchors, burst, controlsActive, onSeek = { if (player.durationMs > 0L && !player.isLive) bar.pulseTicker() }, modifier = Modifier.width(SeekSlotWidth).then(scrubFade))
                     PlaySlot(player, progress, anchors, playInteraction, playScale, controlsActive, Modifier.width(PlaySlotWidth))
-                    SeekButton(1, player, progress, anchors, burst, controlsActive, onSeek = { if (player.durationMs > 0L) bar.pulseTicker() }, modifier = Modifier.width(SeekSlotWidth).then(scrubFade))
+                    SeekButton(1, player, progress, anchors, burst, controlsActive, onSeek = { if (player.durationMs > 0L && !player.isLive) bar.pulseTicker() }, modifier = Modifier.width(SeekSlotWidth).then(scrubFade))
                     BarKey(bar, enabled = controlsActive, modifier = Modifier.barEnter(progress, KeyEnterStart).then(scrubFade))
                 }
                 BarPullGrabber(bar, gate, Modifier.align(Alignment.TopCenter))
@@ -433,6 +433,25 @@ internal fun NavPill(
           }
         }
         BurstBubble(burst, anchors, bar)
+        // Behind a live stream's edge: "2:14 behind · Go live" floats over the bar (live-streams.html screen 3).
+        if (player.isLive) {
+            val shown = !player.atLiveEdge && controlsActive && !bar.isOpen && !bar.scrubShown && !burst.active && player.sheet == null
+            val a by animateFloatAsState(if (shown) 1f else 0f, tween(if (reduced) 0 else 200), label = "goLive")
+            if (a > 0f) GoLivePill(
+                player,
+                Modifier
+                    .layout { measurable, _ ->
+                        val pill = measurable.measure(Constraints())
+                        layout(0, 0) {
+                            val r = anchors.rect(anchors.bar, within = anchors.outer)
+                            val x = (r?.center?.x ?: 0f) - pill.width / 2f
+                            pill.place(x.roundToInt(), ((r?.top ?: 0f) - pill.height - 12.dp.toPx()).roundToInt())
+                        }
+                    }
+                    .graphicsLayer { alpha = a * gate(); translationY = (1f - a) * 10.dp.toPx() }
+                    .shadow(12.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = Color.Black.copy(alpha = 0.18f)),
+            )
+        }
         // The landing frame and Cancel, over the scrub track (outside the bar's clip).
         ScrubOverlay(bar, player, sheets, gate) { anchors.rect(anchors.bar, within = anchors.outer) }
     }
@@ -480,7 +499,8 @@ private fun rememberPlayedFraction(player: PlayerState): Animatable<Float, *> {
     val reduced = rememberReducedMotion()
     LaunchedEffect(player) {
         snapshotFlow {
-            if (player.durationMs > 0) (player.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f
+            // Live: the span ends at the live edge (PlayerState.seekSpanMs), so the line is full there.
+            if (player.seekSpanMs <= 0) 0f else (player.shownPositionMs.toFloat() / player.seekSpanMs).coerceIn(0f, 1f)
         }.collect { target ->
             if (reduced || abs(target - fraction.value) < 0.01f) fraction.snapTo(target)
             else launch { fraction.animateTo(target, spring(dampingRatio = 0.8f, stiffness = 380f)) }
@@ -555,12 +575,15 @@ private fun SeekButton(
     val scope = rememberCoroutineScope()
     val reduced = rememberReducedMotion()
     val spin = remember { Animatable(0f) }
+    // Live at the edge: nothing ahead yet, so +step rests dimmed (live-streams.html screen 2).
+    val dim = side > 0 && player.isLive && player.atLiveEdge
+    val dimAlpha by animateFloatAsState(if (dim) 0.32f else 1f, tween(200), label = "seekDim")
     Box(
         modifier
             .fillMaxHeight()
             .onPlaced { anchors.controls[if (side < 0) 0 else 2] = it }
             .barEnter(progress, SeekEnterStart)
-            .pressable(enabled = enabled) {
+            .pressable(enabled = enabled && !dim) {
                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 burst.tap(side, player.seekBy(side * SeekStep.ms))
                 onSeek()
@@ -573,7 +596,7 @@ private fun SeekButton(
             seekIcon(forward = side > 0),
             contentDescription = seekLabel(side),
             tint = c.onSurface,
-            modifier = Modifier.size(PlayerIconSize).graphicsLayer { rotationZ = spin.value },
+            modifier = Modifier.size(PlayerIconSize).graphicsLayer { rotationZ = spin.value; alpha = dimAlpha },
         )
     }
 }

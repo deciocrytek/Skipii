@@ -65,9 +65,12 @@ object CommentFeed {
             }
         }
         val chapters = parseChapters(watch)
+        // A live stream's (or past stream's) chat comes on the same page (LiveChat.kt).
+        val chat = LiveChatFeed.entryFrom(watch)
+        val watching = if (chat != null) LiveChatFeed.watchingFrom(watch) else -1L
         // No comments section at all: they're turned off for this video.
-        val start = token ?: return@withContext CommentsPage(emptyList(), total = -1, disabled = true, next = null, chapters = chapters)
-        parsePage(InnerTube.postAny("next", JSONObject().put("continuation", start))).copy(chapters = chapters)
+        val start = token ?: return@withContext CommentsPage(emptyList(), total = -1, disabled = true, next = null, chapters = chapters, liveChat = chat, watching = watching)
+        parsePage(InnerTube.postAny("next", JSONObject().put("continuation", start))).copy(chapters = chapters, liveChat = chat, watching = watching)
     }
 
     /**

@@ -634,7 +634,7 @@ private fun HistoryCard(video: VideoItem, onClick: () -> Unit) {
     Column(Modifier.width(168.dp).prefetchOnPress(video.id).pressable(pressedScale = 0.97f, onLongClick = { menu(video) }, onClick = onClick)) {
         Box {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 20)
-            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
+            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(7.dp))

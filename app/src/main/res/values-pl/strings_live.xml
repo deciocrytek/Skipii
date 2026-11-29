@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="one">%1$s oglądający</item>
+        <item quantity="few">%1$s oglądających</item>
+        <item quantity="many">%1$s oglądających</item>
+        <item quantity="other">%1$s oglądającego</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$s czekający</item>
+        <item quantity="few">%1$s czekających</item>
+        <item quantity="many">%1$s czekających</item>
+        <item quantity="other">%1$s czekającego</item>
+    </plurals>
+    <string name="live_badge">NA ŻYWO</string>
+    <string name="live_upcoming">Wkrótce</string>
+    <string name="live_started">Rozpoczęto %1$s</string>
+    <string name="live_scheduled_for">Zaplanowano na %1$s</string>
+    <string name="live_countdown_days">%1$s d %2$s</string>
+    <string name="live_starts_in">Początek za</string>
+    <string name="live_starting_soon">Za chwilę się zacznie</string>
+    <string name="live_notify_me">Powiadom mnie</string>
+    <string name="live_notify_me_long">Powiadom mnie o rozpoczęciu</string>
+    <string name="live_notify_set">Przypomnienie ustawione</string>
+    <string name="live_notify_note">Skipii wyśle powiadomienie: %1$s, niezależnie od tego, czy jesteś zalogowany.</string>
+    <string name="live_notify_note_unknown">Skipii wyśle powiadomienie o rozpoczęciu, niezależnie od tego, czy jesteś zalogowany.</string>
+    <string name="live_notify_added">Dostaniesz powiadomienie, gdy transmisja się zacznie</string>
+    <string name="live_notify_removed">Usunięto przypomnienie</string>
+    <string name="live_notify_allow">Zezwól na powiadomienia, aby dostawać przypomnienia</string>
+    <string name="live_go_live">Przejdź na żywo</string>
+    <string name="live_behind">Opóźnienie: %1$s</string>
+    <string name="live_behind_live">za transmisją na żywo</string>
+    <string name="live_now">Teraz</string>
+    <string name="live_reminder_channel">Przypomnienia o transmisjach</string>
+    <string name="live_reminder_channel_description">Gdy zaczyna się transmisja, o której chcesz dostać przypomnienie</string>
+    <string name="live_reminder_live">%1$s – teraz na żywo</string>
+    <string name="live_reminder_starting">%1$s – transmisja się zaczyna</string>
+    <string name="live_chat">Czat na żywo</string>
+    <string name="live_chat_replay">Powtórka czatu</string>
+    <string name="live_chat_top">Najlepsze wiadomości czatu</string>
+    <string name="live_chat_all">Wszystkie</string>
+    <string name="live_chat_newest">Przejdź do najnowszych</string>
+    <string name="live_chat_hint">Pisz jako %1$s…</string>
+    <string name="live_chat_hint_plain">Napisz coś…</string>
+    <string name="live_chat_sign_in">Zaloguj się, aby pisać na czacie</string>
+    <string name="live_chat_off">Czat jest wyłączony podczas tej transmisji</string>
+    <string name="live_chat_waiting">Czekam na wiadomości…</string>
+    <string name="live_chat_failed">Nie udało się wczytać czatu</string>
+    <string name="live_chat_send">Wyślij</string>
+    <string name="live_chat_send_failed">Nie udało się wysłać wiadomości</string>
+    <string name="live_chat_cant_send">Na tym czacie mogą pisać tylko niektóre osoby</string>
+    <string name="live_chat_close">Zamknij czat</string>
+    <string name="live_chat_show">Pokaż czat</string>
+    <string name="live_chat_hide">Ukryj czat</string>
+    <string name="live_setting">Transmisje na żywo</string>
+    <string name="live_setting_on">Widoczne na listach filmów i w wyszukiwaniu, także zaplanowane</string>
+    <string name="live_setting_off">Ukryte wszędzie</string>
+</resources>

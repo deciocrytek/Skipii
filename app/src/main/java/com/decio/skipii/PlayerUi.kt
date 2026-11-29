@@ -311,18 +311,37 @@ fun PlayerScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        val stats = listOfNotNull(
-                            item.views.takeIf { it >= 0 }?.let { viewsLine(it) },
-                            displayAge(item.uploaded)?.ifBlank { null },
-                            details?.likes?.takeIf { it > 0 }?.let { plural(R.plurals.player_likes, compactQuantity(it), formatCount(it)) },
-                        ).joinDots()
+                        val upcoming = state.upcoming
+                        // A live stream's watching count, shown in live red (only it: Neon).
+                        val liveWatching = if (state.isLive) (state.liveChat.watching.takeIf { it >= 0 } ?: details?.item?.views ?: item.views).takeIf { it >= 0 }?.let { watchingLine(it) } else null
+                        val stats = when {
+                            // Scheduled for tomorrow, 9:00 AM · 11 waiting
+                            upcoming != null -> listOfNotNull(
+                                scheduledLine(upcoming.startsAt),
+                                item.views.takeIf { it > 0 }?.let { waitingLine(it) },
+                            ).joinDots()
+                            // 1,425 watching · Started 11 hours ago · 12K likes
+                            state.isLive -> listOfNotNull(
+                                liveWatching,
+                                details?.liveSince?.let { liveSinceLine(it) },
+                                details?.likes?.takeIf { it > 0 }?.let { plural(R.plurals.player_likes, compactQuantity(it), formatCount(it)) },
+                            ).joinDots()
+                            else -> listOfNotNull(
+                                item.views.takeIf { it >= 0 }?.let { viewsLine(it) },
+                                displayAge(item.uploaded)?.ifBlank { null },
+                                details?.likes?.takeIf { it > 0 }?.let { plural(R.plurals.player_likes, compactQuantity(it), formatCount(it)) },
+                            ).joinDots()
+                        }
                         val hasDescription = !details?.description?.text.isNullOrBlank()
                         // One text: "…more" follows the stats and wraps with them. As a second Text in a Row it got
                         // only what the stats left, and a long line (Spanish) stood it up a letter a line.
                         val more = if (hasDescription) stringResource(if (descriptionOpen) R.string.player_description_less else R.string.player_description_more) else null
                         Text(
                             androidx.compose.ui.text.buildAnnotatedString {
-                                append(stats)
+                                // Live: the watching count in live red, the rest as usual (screen 2).
+                                val lead = liveWatching?.takeIf { stats.startsWith(it) }.orEmpty()
+                                if (lead.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = LiveRed, fontWeight = FontWeight.ExtraBold)) { append(lead) }
+                                append(stats.removePrefix(lead))
                                 if (more != null) {
                                     append("  ")
                                     withStyle(androidx.compose.ui.text.SpanStyle(color = c.onSurface, fontWeight = FontWeight.ExtraBold)) { append(more) }
@@ -363,11 +382,21 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                        if (upcoming != null) {
+                            // A scheduled stream (screen 6): only the reminder; nothing to like, save or download yet.
+                            NotifyMeButton(item, upcoming.startsAt, onMessage = { state.actionMessage = it })
+                        } else {
                         // Speed and audio only live in the player's bar now (PlayerBar.kt).
                         PlayerActions(state)
                         QueueCard(state, onOpen = { state.sheet = PlayerSheet.Queue })
+                        // The live chat (or a past stream's replay) above the comments; a live stream's comments are
+                        // usually off, and then the chat card stands alone (screen 2).
+                        LiveChatCard(state.liveChat, onOpen = { state.sheet = PlayerSheet.Chat })
                         // Wide windows list the comments under the details instead (inlineComments).
-                        if (layout == PlayerLayout.Phone) CommentsCard(state.comments, onOpen = { state.sheet = PlayerSheet.Comments })
+                        if (layout == PlayerLayout.Phone && !(state.liveChat.entry != null && state.comments.disabled)) {
+                            CommentsCard(state.comments, onOpen = { state.sheet = PlayerSheet.Comments })
+                        }
+                        }
                     }
             }
             if (layout == PlayerLayout.Phone) {
@@ -472,8 +501,11 @@ fun PlayerScreen(
                     translationY = if (g != null) lerpF(g.miniThumb.bottom - g.stage.bottom, 0f, p) else 0f
                 },
             ) {
-                if (state.sheet == PlayerSheet.Transcript) TranscriptPanel(state, partialTop = restTop, onClose = { state.sheet = null })
-                else CommentsPanel(state.comments, partialTop = restTop, onClose = { state.sheet = null })
+                when (state.sheet) {
+                    PlayerSheet.Transcript -> TranscriptPanel(state, partialTop = restTop, onClose = { state.sheet = null })
+                    PlayerSheet.Chat -> LiveChatPanel(state.liveChat, partialTop = restTop, onClose = { state.sheet = null })
+                    else -> CommentsPanel(state.comments, partialTop = restTop, onClose = { state.sheet = null })
+                }
             }
         }
     }
@@ -706,6 +738,12 @@ private fun VideoStage(state: PlayerState, morph: PlayerMorph, fold: Animatable<
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        // A scheduled stream: its countdown over the thumbnail (screen 6).
+        if (state.upcoming != null) UpcomingStage(state, Modifier.fillMaxSize().graphicsLayer { alpha = ramp(morph.progress.value, 0.5f) })
+        // Behind live with a panel over the bar (chat, comments): Go live moves onto the video (screen 4).
+        if (state.isLive && !state.atLiveEdge && state.sheet.isPanel && PlayerControls.inBar) {
+            GoLivePill(state, Modifier.align(Alignment.TopStart).padding(10.dp).graphicsLayer { alpha = controlsAlpha() }, onVideo = true, enabled = interactive)
+        }
         if (showAudio) {
             AudioOnlyStage(
                 state = state,
@@ -750,8 +788,8 @@ private fun PlayerActions(state: PlayerState) {
         if (state.accountState != null) AccountActions(state)
         val context = LocalContext.current
         val item = state.current
-        // Downloads (0.6.0): after Playlist, before Share (Neon's spec).
-        item?.let { video -> DownloadPill(video) { state.downloadTarget = state.details?.item ?: video } }
+        // Downloads (0.6.0): after Playlist, before Share (Neon's spec). Not for a stream on air (it has no end).
+        if (!state.isLive) item?.let { video -> DownloadPill(video) { state.downloadTarget = state.details?.item ?: video } }
         ActionPill(
             icon = Icons.Rounded.Share,
             label = stringResource(R.string.player_share),
@@ -984,7 +1022,7 @@ private fun RowScope.MiniDetails(state: PlayerState, interactive: Boolean) {
                 Icon(Icons.Rounded.Close, stringResource(R.string.player_close), tint = c.onSurfaceVariant)
             }
         }
-        val progress = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+        val progress = if (state.seekSpanMs > 0) (state.shownPositionMs.toFloat() / state.seekSpanMs).coerceIn(0f, 1f) else 0f
         Box(
             Modifier.align(Alignment.BottomStart).padding(end = 96.dp, bottom = 7.dp)
                 .fillMaxWidth().height(4.dp).clip(CircleShape).background(c.primary.copy(alpha = 0.18f)),

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="one">%1$s watching</item>
+        <item quantity="other">%1$s watching</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$s waiting</item>
+        <item quantity="other">%1$s waiting</item>
+    </plurals>
+    <string name="live_badge">LIVE</string>
+    <string name="live_upcoming">Upcoming</string>
+    <string name="live_started">Started %1$s</string>
+    <string name="live_scheduled_for">Scheduled for %1$s</string>
+    <string name="live_countdown_days">%1$sd %2$s</string>
+    <string name="live_starts_in">Starts in</string>
+    <string name="live_starting_soon">Starting soon</string>
+    <string name="live_notify_me">Notify me</string>
+    <string name="live_notify_me_long">Notify me when it starts</string>
+    <string name="live_notify_set">Reminder set</string>
+    <string name="live_notify_note">Skipii sends a notification at %1$s, signed in or not.</string>
+    <string name="live_notify_note_unknown">Skipii sends a notification when it starts, signed in or not.</string>
+    <string name="live_notify_added">You\'ll get a notification when it starts</string>
+    <string name="live_notify_removed">Reminder removed</string>
+    <string name="live_notify_allow">Allow notifications to get reminders</string>
+    <string name="live_go_live">Go live</string>
+    <string name="live_behind">%1$s behind</string>
+    <string name="live_behind_live">behind live</string>
+    <string name="live_now">Now</string>
+    <string name="live_reminder_channel">Live reminders</string>
+    <string name="live_reminder_channel_description">When a stream you asked to be reminded about starts</string>
+    <string name="live_reminder_live">%1$s is live now</string>
+    <string name="live_reminder_starting">%1$s is starting</string>
+    <string name="live_chat">Live chat</string>
+    <string name="live_chat_replay">Chat replay</string>
+    <string name="live_chat_top">Top chat</string>
+    <string name="live_chat_all">All</string>
+    <string name="live_chat_newest">Jump to newest</string>
+    <string name="live_chat_hint">Chat as %1$s…</string>
+    <string name="live_chat_hint_plain">Say something…</string>
+    <string name="live_chat_sign_in">Sign in to chat</string>
+    <string name="live_chat_off">Chat is off for this stream</string>
+    <string name="live_chat_waiting">Waiting for messages…</string>
+    <string name="live_chat_failed">Couldn\'t load the chat</string>
+    <string name="live_chat_send">Send</string>
+    <string name="live_chat_send_failed">Couldn\'t send your message</string>
+    <string name="live_chat_cant_send">Only some people can write in this chat</string>
+    <string name="live_chat_close">Close chat</string>
+    <string name="live_chat_show">Show chat</string>
+    <string name="live_chat_hide">Hide chat</string>
+    <string name="live_setting">Live streams</string>
+    <string name="live_setting_on">Shown in feeds and search, with scheduled streams</string>
+    <string name="live_setting_off">Hidden everywhere</string>
+</resources>

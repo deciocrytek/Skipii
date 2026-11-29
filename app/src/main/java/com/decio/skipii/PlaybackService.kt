@@ -11,6 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.StreamKey
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.upstream.ParsingLoadable
 import androidx.media3.common.Timeline
 import androidx.media3.common.Player
 import androidx.annotation.OptIn
@@ -114,6 +117,7 @@ class PlaybackService : MediaSessionService() {
         player.addAnalyticsListener(PlaybackDiagnostics(player))
         player.addListener(SponsorSkipper(player))
         player.addListener(SpeedKeeper(player))
+        liveGuard = LiveGuard(player).also(player::addListener)
         // Audio only is app-wide and kept; the UI applies it on connect, this covers a start
         // without one (e.g. resuming from the media notification).
         if (AudioOnly.enabled) {
@@ -156,12 +160,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     private var resumeSaver: ResumeSaver? = null
+    private var liveGuard: LiveGuard? = null
     private var watchTime: WatchTimeReporter? = null
     private var live: LiveActivity? = null
     private var widgets: WidgetBridge? = null
 
     override fun onDestroy() {
         UpNextHold.unbind()
+        liveGuard?.release()
         resumeSaver?.saveNow()
         watchTime?.finish()
         live?.release()
@@ -268,10 +274,21 @@ private class StreamRecoverer(
     private val main = Handler(Looper.getMainLooper())
     private var lastId: String? = null
     private var lastPositionMs = 0L
+    private var lastAt = 0L
 
     override fun onPlayerError(error: PlaybackException) {
         val item = player.currentMediaItem ?: return
         val id = item.mediaId
+        // A live stream's spot moves with the stream (a full 4-hour window slides along, so the same position comes
+        // back hours later): "again" means within PROGRESS_MS of the last recovery, and it resumes at the live edge
+        // when it was there. Its manifest's links last ~6 h, so a stream left on in the background needs this.
+        val live = player.isCurrentMediaItemLive || StreamCache.isLive(id)
+        // At the edge = how far behind it was while it last PLAYED (Media3 retries a refused load for a while before giving
+        // up, and the edge runs on meanwhile; Neon), paused = not at the edge. Elsewhere, the same moment of the stream
+        // (the new window starts elsewhere).
+        val atEdge = live && player.playWhenReady && (LiveEdgeWatch.recent(id) ?: player.liveBehindMs()) < LiveBehindMs
+        val aired = if (live && !atEdge) player.liveAiredAtMs() else 0L
+        val now = android.os.SystemClock.elapsedRealtime()
         // Also a video queued while its links couldn't load (onAddMediaItems keeps it): its source was only
         // the watch page, which can't play. Its links are fetched now, the same way.
         // A downloaded video reads the phone only: fresh links wouldn't help it.
@@ -279,12 +296,13 @@ private class StreamRecoverer(
         val unresolved = StreamCache.get(id) == null
         if (error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && !unresolved) return
         val position = player.currentPosition
-        if (id == lastId && position < lastPositionMs + PROGRESS_MS) {
+        if (id == lastId && (if (live) now < lastAt + PROGRESS_MS else position < lastPositionMs + PROGRESS_MS)) {
             AppLog.w("Skipii", "stream refused again for $id at ${position / 1000}s; giving up")
             return
         }
         lastId = id
         lastPositionMs = position
+        lastAt = now
         AppLog.i("Skipii", if (unresolved) "no links yet for $id (queued unresolved); extracting" else "stream refused for $id; re-extracting and resuming at ${position / 1000}s")
         StreamRecovery.failed = null
         StreamRecovery.recovering = id
@@ -296,7 +314,9 @@ private class StreamRecoverer(
                 // The user moved on (another video, Try again) while the links loaded.
                 if (player.currentMediaItem?.mediaId != id || player.playerError == null) return@post
                 result
-                    .onSuccess { resume(item, position) }
+                    // Queued while its links couldn't load, it only turns out to be live now: at the edge (Neon: it
+                    // started at the back of the rewind window).
+                    .onSuccess { if (live || StreamCache.isLive(id)) resumeLive(item, aired) else resume(item, position) }
                     .onFailure {
                         AppLog.w("Skipii", "re-extracting $id failed", it)
                         StreamRecovery.failed = id to it
@@ -314,6 +334,16 @@ private class StreamRecoverer(
         player.addMediaSource(index + 1, sources.createMediaSource(item))
         player.removeMediaItem(index)
         player.seekTo(index, positionMs)
+        player.prepare()
+    }
+
+    /** A live stream with fresh links: at the edge, or the same moment it was at ([aired], epoch ms). */
+    private fun resumeLive(item: MediaItem, aired: Long) {
+        val index = player.currentMediaItemIndex
+        val stale = player.windowUidAt(index)
+        player.addMediaSource(index + 1, sources.createMediaSource(item))
+        player.removeMediaItem(index)
+        player.reopenLiveAt(index, aired, item.mediaId, stale)
         player.prepare()
     }
 
@@ -354,14 +384,18 @@ private class DecoderStepDown(
             return
         }
         val position = player.currentPosition
+        // A live stream: the edge, or the same moment of it (positions are the window's).
+        val live = player.isCurrentMediaItemLive || StreamCache.isLive(item.mediaId)
+        val aired = if (live && player.liveBehindMs() >= LiveBehindMs) player.liveAiredAtMs() else 0L
         AppLog.w("Skipii", "decoder wouldn't start ${format.height}p$fps (${format.codecs}) for ${item.mediaId}; stepping down at ${position / 1000}s")
         stepping = item.mediaId
         StreamRecovery.failed = null
         StreamRecovery.recovering = item.mediaId
         val index = player.currentMediaItemIndex
+        val stale = player.windowUidAt(index)
         player.addMediaSource(index + 1, sources.createMediaSource(item))
         player.removeMediaItem(index)
-        player.seekTo(index, position)
+        if (live) player.reopenLiveAt(index, aired, item.mediaId, stale) else player.seekTo(index, position)
         player.prepare()
     }
 
@@ -403,6 +437,11 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
     private var stretchFrom: Long? = null
     private var pings = 0
     private val tick = Runnable { onTick() }
+    /**
+     * A live stream: only the start ping (it joins watch history). The web player's live watch-time pings carry
+     * other fields, and positions in a moving rewind window would read as nonsense (Live.kt).
+     */
+    private var live = false
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val id = mediaItem?.mediaId?.ifBlank { null }
@@ -412,7 +451,8 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
         videoId = id
         if (id == null || !Account.signedIn) return
         startedAt = android.os.SystemClock.elapsedRealtime()
-        if (player.isPlaying) startStretch()
+        live = StreamCache.isLive(id)
+        if (player.isPlaying && !live) startStretch()
         io.execute {
             val started = runCatching { InnerTube.startWatch(id) }
                 .onFailure { AppLog.w("Skipii", "watch start for $id", it) }.getOrNull()
@@ -421,7 +461,14 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (videoId == null || !Account.signedIn) return
+        // Queued unresolved, it only turns out to be live once its links are in (StreamRecoverer): from then on, start ping only.
+        if (!live && player.isCurrentMediaItemLive && player.currentMediaItem?.mediaId == videoId) {
+            live = true
+            stretchFrom = null
+            starts.clear(); ends.clear()
+            main.removeCallbacks(tick)
+        }
+        if (videoId == null || !Account.signedIn || live) return
         if (isPlaying) {
             startStretch()
         } else {
@@ -447,6 +494,7 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
         session = null
         starts.clear(); ends.clear()
         pings = 0
+        live = false
     }
 
     private fun startStretch() {
@@ -477,6 +525,7 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
 
     /** Sends what has been played since the last ping (kept for later until the session exists). */
     private fun send(playing: Boolean, final: Boolean) {
+        if (live) return
         val s = session ?: return
         if (starts.isEmpty() && !final) return
         pings++
@@ -569,7 +618,8 @@ private class SpeedKeeper(private val player: ExoPlayer) : Player.Listener {
         videoId = id
         // Resolved before it was added (onAddMediaItems), so its details are in the cache by now.
         val music = StreamCache.get(id)?.let(YouTube::isMusic) ?: Downloads.isMusic(id) ?: false
-        val speed = PlaybackSpeed.forNewVideo(music)
+        // A live stream starts at 1×: at the live edge there's nothing ahead to play faster (LiveGuard keeps it there).
+        val speed = if (StreamCache.isLive(id)) 1f else PlaybackSpeed.forNewVideo(music)
         player.setPlaybackSpeed(speed)
         if (music) AppLog.i("Skipii", "speed for $id: ${speed}× (music)")
     }
@@ -590,6 +640,8 @@ private class SponsorSkipper(private val player: ExoPlayer) : Player.Listener {
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val id = mediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
+        // Nobody has marked segments in a stream still on air (the video it becomes later gets them as usual).
+        if (StreamCache.isLive(id)) return
         io.execute {
             val segments = SponsorBlock.fetch(id)
             main.post {
@@ -659,6 +711,7 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
         // A downloaded video plays from the phone alone (Downloads.kt), with or without a connection.
         Downloads.mediaSource(mediaItem)?.let { return it }
         val info = StreamCache.get(mediaItem.mediaId) ?: return fallback.createMediaSource(mediaItem)
+        if (StreamSelection.isLive(info)) return liveSource(info, mediaItem)
         val postLive = info.streamType == org.schabi.newpipe.extractor.stream.StreamType.POST_LIVE_STREAM
         val picked = StreamSelection.pick(info, mediaItem.mediaId)
         val trackNote = picked.audio?.audioTrackId?.let { " [$it]" }.orEmpty()
@@ -700,6 +753,38 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
             // player reports an error instead of hanging.
             else -> fallback.createMediaSource(mediaItem)
         }
+    }
+
+    /**
+     * A stream on air: YouTube's own HLS playlist, kept [LiveOffsetSegments] segments behind the newest (~16 s with
+     * 5 s segments, ~4 s for ultra-low latency's 1 s ones). HLS, not the DASH manifest: signed out, the DASH
+     * manifest's segment links are refused (HTTP 403) ~45 s after extraction (no PO token) while the HLS ones keep
+     * working (probed 2026-11-27, CNN: DASH 403 from 49 s, HLS still 200 at 4 min). The price is the rewind window:
+     * HLS reaches back as far as the stream's playlist does (~1 h on CNN / FOX, ~35 s on ABC), DASH 4 h. DASH only
+     * when there's no HLS. Auto adapts over every quality; a picked one and the decoder's limits filter the
+     * playlist as it's read ([LiveHlsParsers], [LiveQualityParser]).
+     */
+    private fun liveSource(info: org.schabi.newpipe.extractor.stream.StreamInfo, mediaItem: MediaItem): MediaSource {
+        val segmentSec = (info.videoOnlyStreams + info.audioStreams).firstNotNullOfOrNull { it.itagItem?.targetDurationSec?.takeIf { s -> s > 0 } } ?: 5
+        val config = MediaItem.LiveConfiguration.Builder()
+            .setTargetOffsetMs(segmentSec * LiveOffsetSegments * 1000L + 1_000L)
+            .build()
+        val height = QualityPreference.height
+        val quality = height?.let { "${it}p" } ?: "Auto"
+        if (info.hlsUrl.isNotBlank()) {
+            AppLog.i("Skipii", "media source ${mediaItem.mediaId}: live, YouTube's HLS playlist (${segmentSec}s segments, ${config.targetOffsetMs / 1000}s behind the edge, $quality)")
+            return HlsMediaSource.Factory(dataSourceFactory)
+                .setPlaylistParserFactory(LiveHlsParsers(height))
+                .createMediaSource(
+                    mediaItem.buildUpon().setUri(info.hlsUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).setLiveConfiguration(config).build(),
+                )
+        }
+        AppLog.i("Skipii", "media source ${mediaItem.mediaId}: live, YouTube's DASH manifest (no HLS; ${segmentSec}s segments, $quality)")
+        return DashMediaSource.Factory(dataSourceFactory)
+            .setManifestParser(LiveQualityParser(height))
+            .createMediaSource(
+                mediaItem.buildUpon().setUri(info.dashMpdUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD).setLiveConfiguration(config).build(),
+            )
     }
 
     /**
@@ -745,5 +830,164 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
         // Manifest generation failed: plain progressive still plays, just less efficiently.
         return ProgressiveMediaSource.Factory(dataSourceFactory)
             .createMediaSource(mediaItem.buildUpon().setUri(url).build())
+    }
+}
+
+/** How many segments behind the newest a live stream plays (YouTube's own player sits about that far back). */
+private const val LiveOffsetSegments = 3
+
+/**
+ * Reads a live manifest keeping, of the video, only the picked quality (the nearest below it, else the smallest)
+ * and nothing the decoder refused ([DecoderLimits]); [height] null = Auto, every quality the decoder takes.
+ * Audio is kept whole. Media3 reads the manifest again every few seconds, so this runs each time.
+ */
+@OptIn(UnstableApi::class)
+private class LiveQualityParser(private val height: Int?) : ParsingLoadable.Parser<DashManifest> {
+    private val inner = DashManifestParser()
+
+    override fun parse(uri: Uri, inputStream: java.io.InputStream): DashManifest {
+        val manifest = inner.parse(uri, inputStream)
+        val keys = ArrayList<StreamKey>()
+        for (p in 0 until manifest.periodCount) {
+            manifest.getPeriod(p).adaptationSets.forEachIndexed { g, set ->
+                val reps = set.representations
+                if (reps.isEmpty()) return@forEachIndexed
+                if (set.type != C.TRACK_TYPE_VIDEO) { reps.indices.forEach { keys += StreamKey(p, g, it) }; return@forEachIndexed }
+                fun side(i: Int) = reps[i].format.let { f -> if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else f.height }
+                val allowed = reps.indices.filter { DecoderLimits.allows(side(it), reps[it].format.frameRate.takeIf { r -> r > 0 }?.let { r -> kotlin.math.round(r).toInt() } ?: 30) }
+                    .ifEmpty { listOf(reps.indices.minBy { side(it) }) }
+                val kept = if (height == null) allowed else {
+                    val best = allowed.map(::side).filter { it <= height }.maxOrNull() ?: allowed.minOf(::side)
+                    allowed.filter { side(it) == best }
+                }
+                kept.forEach { keys += StreamKey(p, g, it) }
+            }
+        }
+        return manifest.copy(keys)
+    }
+}
+
+/**
+ * The live rules the player itself needs: a stream left paused until its spot fell out of the rewind window
+ * (BEHIND_LIVE_WINDOW) goes back to live instead of failing — at most [MAX_RECOVERIES] times a minute, else the error
+ * stands (Neon: a dead playlist would bounce forever); the UI keeps its spinner meanwhile ([StreamRecovery.recovering]).
+ * And a speed above 1× that has caught up with the live edge drops to 1× (nothing ahead to play faster; it would stall).
+ */
+@OptIn(UnstableApi::class)
+private class LiveGuard(private val player: ExoPlayer) : Player.Listener {
+    private val main = Handler(Looper.getMainLooper())
+    private val recoveries = ArrayDeque<Long>()
+    private var recovering: String? = null
+    private val check = object : Runnable {
+        override fun run() {
+            if (!player.isPlaying) return
+            if (player.isCurrentMediaItemLive) LiveEdgeWatch.note(player.currentMediaItem?.mediaId, player.liveBehindMs())
+            if (player.isCurrentMediaItemLive && player.playbackParameters.speed > 1f && player.liveBehindMs() < 2_000L) {
+                AppLog.i("Skipii", "live: caught up with the edge at ${player.playbackParameters.speed}×; back to 1×")
+                player.setPlaybackSpeed(1f)
+            }
+            main.postDelayed(this, 1_000L)
+        }
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        recovering?.let { if (StreamRecovery.recovering == it) StreamRecovery.recovering = null }
+        recovering = null
+        if (error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return
+        val id = player.currentMediaItem?.mediaId ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        while (recoveries.isNotEmpty() && now - recoveries.first() > 60_000L) recoveries.removeFirst()
+        if (recoveries.size >= MAX_RECOVERIES) {
+            AppLog.w("Skipii", "live: $id keeps falling out of its rewind window; giving up")
+            return
+        }
+        recoveries.addLast(now)
+        AppLog.i("Skipii", "live: $id fell out of the rewind window; back to live")
+        recovering = id
+        StreamRecovery.failed = null
+        StreamRecovery.recovering = id
+        player.seekToDefaultPosition()
+        player.prepare()
+    }
+
+    override fun onPlaybackStateChanged(state: Int) {
+        if (state == Player.STATE_READY || state == Player.STATE_ENDED || (state == Player.STATE_IDLE && player.playerError == null)) clearRecovering()
+    }
+
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        // A seek moves the spot at once (a rewind into a refused segment errors before the next note).
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            if (player.isCurrentMediaItemLive) LiveEdgeWatch.note(player.currentMediaItem?.mediaId, player.liveBehindMs()) else LiveEdgeWatch.clear()
+        }
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (!playWhenReady) LiveEdgeWatch.clear()
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        LiveEdgeWatch.clear()
+        if (mediaItem?.mediaId != recovering) clearRecovering()
+        recoveries.clear()
+        main.removeCallbacks(check)
+        if (player.isPlaying) main.postDelayed(check, 1_000L)
+    }
+
+    private fun clearRecovering() {
+        recovering?.let { if (StreamRecovery.recovering == it) StreamRecovery.recovering = null }
+        recovering = null
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        main.removeCallbacks(check)
+        if (isPlaying) main.postDelayed(check, 1_000L)
+    }
+
+    fun release() {
+        main.removeCallbacks(check)
+    }
+
+    private companion object {
+        const val MAX_RECOVERIES = 3
+    }
+}
+
+/**
+ * Reads a live HLS multivariant playlist keeping, of its variants, the picked quality (nearest below, else the
+ * smallest) and nothing the decoder refused ([DecoderLimits]); [height] null = Auto. Every audio rendition stays;
+ * the subtitle group goes (YouTube's live WebVTT segments came back empty, probed 2026-11-27). Media playlists are
+ * read as they come.
+ */
+@OptIn(UnstableApi::class)
+private class LiveHlsParsers(private val height: Int?) : androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory {
+    private val inner = androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory()
+
+    override fun createPlaylistParser(): ParsingLoadable.Parser<androidx.media3.exoplayer.hls.playlist.HlsPlaylist> = filtered(inner.createPlaylistParser())
+
+    override fun createPlaylistParser(
+        multivariantPlaylist: androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist,
+        previousMediaPlaylist: androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist?,
+    ): ParsingLoadable.Parser<androidx.media3.exoplayer.hls.playlist.HlsPlaylist> = inner.createPlaylistParser(multivariantPlaylist, previousMediaPlaylist)
+
+    private fun filtered(parser: ParsingLoadable.Parser<androidx.media3.exoplayer.hls.playlist.HlsPlaylist>) =
+        ParsingLoadable.Parser<androidx.media3.exoplayer.hls.playlist.HlsPlaylist> { uri, input ->
+            val playlist = parser.parse(uri, input)
+            if (playlist is androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist) keep(playlist) else playlist
+        }
+
+    private fun keep(p: androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist): androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist {
+        val variants = p.variants
+        fun side(i: Int) = variants[i].format.let { f -> if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else f.height }
+        val allowed = variants.indices.filter { side(it) <= 0 || DecoderLimits.allows(side(it), variants[it].format.frameRate.takeIf { r -> r > 0 }?.let { r -> kotlin.math.round(r).toInt() } ?: 30) }
+            .ifEmpty { variants.indices.toList() }
+        val kept = if (height == null) allowed else {
+            val sides = allowed.map(::side).filter { it > 0 }
+            val best = sides.filter { it <= height }.maxOrNull() ?: sides.minOrNull()
+            allowed.filter { side(it) == best }.ifEmpty { allowed }
+        }
+        val keys = ArrayList<StreamKey>()
+        kept.forEach { keys += StreamKey(androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist.GROUP_INDEX_VARIANT, it) }
+        p.audios.indices.forEach { keys += StreamKey(androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist.GROUP_INDEX_AUDIO, it) }
+        return p.copy(keys)
     }
 }

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Settings page (Settings.kt). -->
+<resources>
+    <string name="settings_title">Ustawienia</string>
+    <string name="settings_search">Szukaj w ustawieniach</string>
+    <!-- A search that found nothing; %1$s = what was typed. -->
+    <string name="settings_no_results">Brak wyników dla „%1$s”</string>
+    <!-- Group labels on the Settings page. -->
+    <string name="settings_group_watching">Oglądanie</string>
+    <string name="settings_group_look">Wygląd i język</string>
+    <!-- Category names. -->
+    <string name="settings_playback">Odtwarzanie</string>
+    <string name="settings_captions_dubbing">Napisy i dubbing</string>
+    <string name="settings_notifications">Powiadomienia</string>
+    <string name="settings_account">Konto</string>
+    <string name="settings_about">Informacje</string>
+    <!-- A quick toggle's state. -->
+    <string name="settings_on">Wł.</string>
+    <string name="settings_off">Wył.</string>
+    <!-- Quick toggle: playback speed remembered for every video. Short. -->
+    <string name="settings_speed_keep">Stała prędkość</string>
+    <string name="settings_speed_remember_title">Zapamiętuj prędkość dla każdego filmu</string>
+    <!-- %1$s = a speed like 1.5 (the × follows). -->
+    <string name="settings_speed_remember_on">Nowe filmy zaczynają się z prędkością %1$s×</string>
+    <string name="settings_speed_remember_off">Każdy film zaczyna się z prędkością 1×</string>
+    <string name="settings_speed_kept_summary">prędkość %1$s× zapamiętana</string>
+    <string name="settings_speed_per_video">prędkość ustawiana osobno dla filmu</string>
+    <string name="settings_audio_only_line">Dźwięk bez obrazu we wszystkich filmach. Także na pasku odtwarzacza.</string>
+    <!-- Settings › Playback: default audio track for multi-language videos. -->
+    <string name="settings_audio_track_title">Ścieżka dźwiękowa</string>
+    <string name="settings_audio_track_original">Oryginalna</string>
+    <string name="settings_audio_track_app">Język aplikacji</string>
+    <string name="settings_audio_track_last">Ostatnio wybrany</string>
+    <string name="settings_audio_track_custom">Wybierz język</string>
+    <string name="settings_audio_track_original_line">Zawsze uruchamiaj filmy w ich oryginalnym języku</string>
+    <string name="settings_audio_track_app_line">Uruchamiaj w języku aplikacji, jeśli jest dubbing; w przeciwnym razie oryginał</string>
+    <string name="settings_audio_track_last_line">Uruchamiaj w ostatnio wybranym języku dubbingu, jeśli jest dostępny</string>
+    <!-- %1$s = the chosen language name, e.g. "Spanish". -->
+    <string name="settings_audio_track_custom_line">Automatycznie włączaj dubbing w języku: %1$s, jeśli jest dostępny; w przeciwnym razie oryginał</string>
+    <string name="settings_audio_track_custom_unset_line">Wybierz język, na który filmy będą automatycznie dubbingowane</string>
+    <string name="settings_audio_language_title">Język dubbingu</string>
+    <string name="settings_audio_language_pick">Kliknij, aby wybrać język</string>
+    <string name="settings_audio_language_search">Szukaj języków</string>
+    <string name="settings_audio_track_words">dubbing, dubbingowany, automatyczny dubbing, język dźwięku, wiele ścieżek, głos, lektor</string>
+    <string name="settings_audio_auto_dub_title">Zezwalaj na automatyczny dubbing YouTube</string>
+    <string name="settings_audio_auto_dub_on">Automatycznie używaj dubbingu AI od YouTube, gdy nie ma dubbingu twórcy</string>
+    <string name="settings_audio_auto_dub_off">Automatycznie wybieraj tylko dubbing twórcy; dubbing AI tylko ręcznie</string>
+    <string name="settings_audio_auto_dub_original_line">Używane, gdy wybrano „Wybierz język”</string>
+    <!-- SponsorBlock's summary: %1$s segment types skipped, %2$s asked about. -->
+    <string name="settings_sb_summary">Pomija: %1$s, pyta o: %2$s</string>
+    <string name="settings_mode">Tryb</string>
+    <string name="settings_theme">Motyw</string>
+    <!-- Switch under the mode chips: dark mode on pure black. Keep "AMOLED" as it is. -->
+    <string name="settings_amoled_title">Czerń AMOLED</string>
+    <string name="settings_amoled_line">Tryb ciemny na czystej czerni, dla ekranów OLED</string>
+    <!-- The same switch's line while Light is picked (it does nothing then). -->
+    <string name="settings_amoled_light_line">Działa, gdy aplikacja jest ciemna: wybierz „Ciemny” lub „Systemowy”</string>
+    <plurals name="settings_bells_count">
+        <item quantity="one">%1$s kanał z włączonym dzwonkiem</item>
+        <item quantity="few">%1$s kanały z włączonym dzwonkiem</item>
+        <item quantity="many">%1$s kanałów z włączonym dzwonkiem</item>
+        <item quantity="other">%1$s kanału z włączonym dzwonkiem</item>
+    </plurals>
+    <string name="settings_bells_none">Nie masz jeszcze włączonych dzwonków</string>
+    <string name="settings_bells_empty">Włącz dzwonek przy przycisku Subskrybuj na kanale, a Skipii powiadomi cię o każdym jego nowym filmie.</string>
+    <string name="settings_bell_line">Każdy nowy film</string>
+    <string name="settings_system_notifications">Ustawienia powiadomień Androida</string>
+    <string name="settings_system_notifications_line">Dźwięk, wibracje, Nie przeszkadzać</string>
+    <string name="settings_full_sync">Zalogowano przez Google · pełna synchronizacja</string>
+    <string name="settings_sync_note">Pełna synchronizacja jest włączona: polubienia, subskrypcje, Do obejrzenia później i historia oglądania trafiają na twoje konto.</string>
+    <!-- %1$s = this app's version, like 0.5.81. -->
+    <string name="settings_version">Wersja %1$s</string>
+    <string name="settings_up_to_date">Aktualna · kliknij, aby sprawdzić</string>
+    <string name="settings_checking">Sprawdzanie aktualizacji…</string>
+    <!-- %1$s = the newer version. -->
+    <string name="settings_update_available">Dostępna jest wersja %1$s</string>
+    <string name="settings_source">Kod źródłowy na GitHubie</string>
+    <string name="settings_source_line">Zgłoś problem lub zaproponuj funkcję</string>
+    <!-- Settings › About: the crash report (GitHub #55), shared to paste into an issue. -->
+    <string name="settings_crash_title">Raport o problemie</string>
+    <string name="settings_crash_saved">Zawiera ostatnią awarię. Wysyła go e-mailem do autora aplikacji</string>
+    <string name="settings_crash_none">Wysyła e-mailem do autora aplikacji to, co Skipii ostatnio zanotował, aby znaleźć przyczynę problemu. Bez danych konta</string>
+    <string name="settings_crash_tile">Zapisano raport o awarii</string>
+    <string name="settings_crash_share">Udostępnij raport o problemie</string>
+    <!-- The developer card, last on the Settings page; %1$s = the handle (@y7esdii). -->
+    <string name="settings_made_by">Autor: %1$s</string>
+    <string name="settings_say_hi">Wpadnij się przywitać</string>
+    <string name="settings_email_developer">Napisz do autora</string>
+    <string name="settings_no_app">Na tym telefonie nie ma aplikacji, która może to otworzyć</string>
+    <string name="settings_zoom_fill_title">Powiększ do wypełnienia na pełnym ekranie</string>
+    <string name="settings_zoom_fill_on">Każdy film wypełnia ekran, a wystające krawędzie są przycinane. Zsuń palce, aby zobaczyć cały film.</string>
+    <string name="settings_zoom_fill_off">Filmy są pokazywane w całości, z czarnymi pasami. Rozsuń palce na filmie na pełnym ekranie, aby wypełnić ekran.</string>
+    <string name="settings_zoom_fill_summary">powiększone do wypełnienia</string>
+    <string name="settings_seek_step_title">Przewijanie do tyłu i do przodu</string>
+    <string name="settings_seek_step_line">O ile przewija dwukrotne kliknięcie filmu i przyciski −/⁠+</string>
+    <string name="settings_seconds_short">%1$s s</string>
+    <string name="settings_seek_step_summary">Przewija o %1$s s</string>
+    <string name="settings_music_normal_title">Muzyka z normalną prędkością</string>
+    <string name="settings_music_normal_line">Utwory zawsze grają z prędkością 1×, nawet gdy prędkość jest zapamiętana dla każdego filmu</string>
+    <string name="settings_chapters_open_title">Nie zamykaj listy rozdziałów</string>
+    <string name="settings_chapters_open_line">Po wybraniu rozdziału lista zostaje otwarta, więc możesz przechodzić od jednego do kolejnego</string>
+    <string name="settings_auto_pip_title">Obraz w obrazie po wyjściu</string>
+    <string name="settings_auto_pip_line">Gdy przejdziesz do ekranu głównego w trakcie filmu, będzie on grał dalej w małym okienku</string>
+    <!-- Settings › Playback: playback controls as a live activity (Android's Live Updates) while the app is off screen. -->
+    <string name="settings_live_title">Aktywność na żywo</string>
+    <string name="settings_live_line">Gdy wyjdziesz ze Skipii w trakcie filmu, sterowanie pojawi się na pasku stanu i ekranie blokady</string>
+    <string name="settings_live_needs">Wymaga Androida 16 QPR1 lub nowszego</string>
+    <string name="settings_live_refused">Ten telefon pokazuje ją tylko jako zwykłe powiadomienie, więc zostaje samo sterowanie multimediami</string>
+    <string name="settings_live_allow_title">Zezwól na aktualizacje na żywo</string>
+    <string name="settings_live_allow_line">Aktualizacje na żywo są wyłączone dla Skipii w ustawieniach Androida</string>
+    <!-- Only for Settings' search: other words people use for it. -->
+    <string name="settings_live_words">Aktualizacja na żywo, Now Bar, chip na pasku stanu, ekran blokady</string>
+    <string name="settings_swipe_brightness_title">Regulacja jasności gestem</string>
+    <string name="settings_swipe_brightness_line">Na pełnym ekranie przesuń palcem w górę lub w dół po lewej stronie filmu.</string>
+    <string name="settings_swipe_volume_title">Regulacja głośności gestem</string>
+    <string name="settings_swipe_volume_line">Na pełnym ekranie przesuń palcem w górę lub w dół po prawej stronie filmu.</string>
+    <!-- Only for Settings' search: other words people use for them. -->
+    <string name="settings_swipe_words">gest, gesty, przesunięcie, przesuwanie, jasność, głośność, dźwięk</string>
+    <string name="settings_background_play_title">Odtwarzanie w tle</string>
+    <string name="settings_background_play_on">Gra dalej, gdy wyjdziesz ze Skipii lub ekran się wyłączy</string>
+    <string name="settings_background_play_off">Wstrzymuje, gdy wyjdziesz ze Skipii lub ekran się wyłączy (tryb „tylko dźwięk” gra dalej)</string>
+    <string name="settings_open_links_title">Otwieraj linki YouTube</string>
+    <string name="settings_open_links_line">Pozwól Skipii otwierać linki youtube.com i youtu.be z innych aplikacji: Otwieraj domyślnie › Dodaj link</string>
+    <string name="settings_open_links_done">Linki YouTube otwierają się w Skipii</string>
+    <string name="settings_open_links_other">Na razie otwierają się w aplikacji %1$s: dwa kroki poniżej</string>
+    <string name="settings_open_links_step1_title">1. Niech %1$s przestanie je otwierać</string>
+    <string name="settings_open_links_step1_line">Otwieraj domyślnie › „W przeglądarce” lub wyłącz „Otwieraj obsługiwane linki”</string>
+    <string name="settings_open_links_step2_title">2. Pozwól Skipii je otwierać</string>
+    <string name="settings_open_links_step2_line">Otwieraj domyślnie › Dodaj link › zaznacz wszystkie</string>
+    <!-- The problem report (GitHub #102): the player's button and the note under a video that won't start. -->
+    <string name="report_send">Wyślij raport</string>
+    <string name="report_email_prompt">Co się stało? (opcjonalnie, w dowolnym języku)</string>
+    <string name="report_stuck">Uruchamianie tego filmu trwa bardzo długo.</string>
+</resources>

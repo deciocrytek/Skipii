@@ -577,14 +577,14 @@ private fun ShelfVideo(video: VideoItem, onClick: () -> Unit) {
     ) {
         Box {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 16)
-            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(7.dp), small = true)
+            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(7.dp), small = true)
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Text(
             video.title, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
             fontWeight = FontWeight.Bold, fontSize = 13.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        val meta = metaLine("", video.views, video.uploaded)
+        val meta = metaLine(video.copy(channel = ""))
         if (meta.isNotEmpty()) Text(
             meta, Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             color = c.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Comments ─────────────────────────────────────────────────────────── -->
+
+    <!-- Title of the comments card under the video and of the comments panel. -->
+    <string name="comments_title">Komentarze</string>
+    <string name="comments_turned_off">Komentarze do tego filmu są wyłączone.</string>
+    <!-- Comments card, signed in, when the video has no comments yet. -->
+    <string name="comments_none_add_first">Nie ma jeszcze komentarzy. Dodaj pierwszy.</string>
+    <string name="comments_none">Nie ma jeszcze komentarzy.</string>
+    <!-- Accessibility label of the panel's close (X) button. -->
+    <string name="comments_close">Zamknij komentarze</string>
+    <!-- Shown at the bottom of the comments panel instead of the comment box when signed out. -->
+    <string name="comments_sign_in_to_comment">Zaloguj się, aby dodać komentarz.</string>
+    <!-- Above the comment box while replying. %1$s = the name of the person replied to. -->
+    <string name="comments_replying_to">Odpowiedź dla: %1$s</string>
+    <!-- Accessibility label of the X that stops replying. -->
+    <string name="comments_cancel_reply">Anuluj odpowiedź</string>
+    <!-- Placeholder in the comment box. -->
+    <string name="comments_add_reply">Dodaj odpowiedź…</string>
+    <string name="comments_add_comment">Dodaj komentarz…</string>
+    <!-- Accessibility label of the send button (posts the comment). -->
+    <string name="comments_post">Opublikuj</string>
+    <!-- Accessibility label of the pin icon on a pinned comment. -->
+    <string name="comments_pinned">Przypięty</string>
+    <!-- Accessibility labels of a comment's thumbs-up button. -->
+    <string name="comments_like">Podoba mi się</string>
+    <string name="comments_unlike">Cofnij „Podoba mi się”</string>
+    <!-- Accessibility label of the heart the video's creator gave a comment. -->
+    <string name="comments_hearted">Serduszko od twórcy</string>
+    <!-- Small text button under a comment, keep short. -->
+    <string name="comments_reply">Odpowiedz</string>
+    <!-- Text button that folds a comment's replies away. -->
+    <string name="comments_hide_replies">Ukryj odpowiedzi</string>
+    <!-- Text button that opens a comment's replies. %1$s = how many. -->
+    <plurals name="comments_replies">
+        <item quantity="one">%1$s odpowiedź</item>
+        <item quantity="few">%1$s odpowiedzi</item>
+        <item quantity="many">%1$s odpowiedzi</item>
+        <item quantity="other">%1$s odpowiedzi</item>
+    </plurals>
+    <!-- Author shown on a comment the person just posted, until the page reloads. -->
+    <string name="comments_you">Ty</string>
+    <!-- Errors shown under the comment box. -->
+    <string name="comments_error_like">Nie udało się polubić komentarza.</string>
+    <string name="comments_error_post">Nie udało się opublikować komentarza.</string>
+    <string name="comments_error_cant_post">Komentarze są wyłączone lub nie można ich publikować pod tym filmem.</string>
+    <string name="comments_error_reply_not_found">Nie znaleziono komentarza, na który chcesz odpowiedzieć. Spróbuj ponownie.</string>
+    <string name="comments_error_like_not_found">Nie znaleziono komentarza, który chcesz polubić. Spróbuj ponownie.</string>
+    <string name="comments_error_not_accepted">YouTube nie przyjął komentarza.</string>
+
+    <!-- ── Captions ─────────────────────────────────────────────────────────── -->
+
+    <!-- Title of the captions sheet and of the captions card in settings. -->
+    <string name="captions_title">Napisy</string>
+    <!-- Title of the transcript panel and the button that opens it. -->
+    <string name="captions_transcript">Transkrypcja</string>
+    <!-- Shown over the video while a translation model downloads. %1$s = a language name ("German"). -->
+    <string name="captions_downloading_language">Pobieranie modelu tłumaczenia: %1$s…</string>
+    <!-- Shown over the video while captions are being translated. %1$s = a language name. -->
+    <string name="captions_translating_into">Tłumaczenie: %1$s…</string>
+    <!-- Error over the video / in the transcript. %1$s = a language name. -->
+    <string name="captions_error_download">Nie udało się pobrać modelu tłumaczenia: %1$s.</string>
+    <string name="captions_error_load">Nie udało się wczytać napisów.</string>
+    <!-- Note after a caption track's language in the list: captions YouTube made itself from speech. -->
+    <string name="captions_auto_generated">wygenerowane automatycznie</string>
+    <!-- Short form of "auto-generated", in a small chip next to the transcript's title, keep short. -->
+    <string name="captions_auto">auto</string>
+    <!-- Notes after a translation language in the list. -->
+    <string name="captions_note_downloading">pobieranie…</string>
+    <!-- %1$s = the language translated from ("from English"). -->
+    <string name="captions_note_from">z oryginału: %1$s</string>
+    <!-- The translation model still has to be downloaded; "MB" = megabytes. -->
+    <string name="captions_note_download_size">do pobrania ~30 MB</string>
+    <!-- Section heading in the captions list (shown in capitals): the languages that are translated by the phone itself. -->
+    <string name="captions_translated_on_phone">TŁUMACZONE NA TELEFONIE</string>
+    <!-- Row at the end of the captions list that shows every language. -->
+    <string name="captions_more_languages">Więcej języków</string>
+    <string name="captions_none">Ten film nie ma napisów.</string>
+    <!-- Accessibility label of the check on the chosen row. -->
+    <string name="captions_selected">Wybrano</string>
+    <!-- Accessibility label of the transcript panel's close (X) button. -->
+    <string name="captions_close_transcript">Zamknij transkrypcję</string>
+    <string name="captions_no_transcript">Ten film nie ma napisów, więc nie ma też transkrypcji.</string>
+    <string name="captions_no_lines">Nie ma jeszcze żadnych wierszy.</string>
+    <!-- Transcript search found nothing. %1$s = what was typed. -->
+    <string name="captions_nothing_matches">Brak wyników dla „%1$s”.</string>
+    <!-- Button that scrolls the transcript back to the line being said. -->
+    <string name="captions_back_to_now">Wróć do bieżącego</string>
+    <!-- Placeholder of the transcript's search field. -->
+    <string name="captions_search_transcript">Szukaj w transkrypcji</string>
+    <!-- Accessibility label of the X that clears the search. -->
+    <string name="captions_clear_search">Wyczyść wyszukiwanie</string>
+
+    <!-- Settings card (account sheet). -->
+    <string name="captions_settings_subtitle">Wybierz język lub wyłącz je w odtwarzaczu</string>
+    <!-- A sample caption in the settings preview, shown as two lines over a picture: this is the first line… -->
+    <string name="captions_sample_line_1">Tak będą wyglądać</string>
+    <!-- …and this the second. Split the sentence about evenly. -->
+    <string name="captions_sample_line_2">napisy na filmie.</string>
+    <!-- Setting label, then its choice chips. -->
+    <string name="captions_show">Pokazuj napisy</string>
+    <string name="captions_show_never">Nigdy</string>
+    <string name="captions_show_always">Zawsze</string>
+    <!-- Chip: show captions only when the video's language differs from the app's. %1$s = the app's language ("English"). -->
+    <string name="captions_show_foreign">Gdy język to nie %1$s</string>
+    <!-- Setting label: the style captions are drawn in. -->
+    <string name="captions_look">Wygląd</string>
+    <!-- Caption style chips: a plain black box, white text with a black outline, and Android's own caption settings. -->
+    <string name="captions_look_classic">Klasyczny</string>
+    <string name="captions_look_outline">Kontur</string>
+    <string name="captions_look_system">Jak w Androidzie</string>
+    <!-- Setting label: caption text size, then its chips. -->
+    <string name="captions_size">Rozmiar</string>
+    <string name="captions_size_small">Mały</string>
+    <string name="captions_size_medium">Średni</string>
+    <string name="captions_size_large">Duży</string>
+    <string name="captions_size_huge">Ogromny</string>
+    <!-- Setting label over the downloaded translation languages (each with an X to delete it). -->
+    <string name="captions_kept_languages">Języki tłumaczenia na tym telefonie</string>
+    <!-- Accessibility label of a downloaded language's X. %1$s = the language. -->
+    <string name="captions_remove_language">Usuń: %1$s</string>
+    <string name="captions_error_translate">Nie udało się przetłumaczyć napisów na język: %1$s.</string>
+    <string name="captions_word_by_word_title">Słowo po słowie</string>
+    <string name="captions_word_by_word_line">Automatyczne napisy pojawiają się w miarę wypowiadania słów, jak w aplikacji YouTube</string>
+    <string name="captions_size_huger">Gigantyczny</string>
+    <!-- Comments order (0.6.0, GitHub #60). -->
+    <string name="comments_sort_top">Popularne</string>
+    <string name="comments_sort_newest">Najnowsze</string>
+    <string name="comments_sort_failed">Nie udało się zmienić kolejności</string>
+</resources>

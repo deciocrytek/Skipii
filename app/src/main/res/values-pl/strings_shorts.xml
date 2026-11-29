@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shorts tab: shown instead of the feed when YouTube sent no Shorts at all. -->
+    <string name="shorts_none_offered">YouTube nie zaproponował teraz żadnych Shorts.</string>
+    <!-- Shorts tab: shown on a short that failed to load or play (under shorts_cant_play_title). -->
+    <string name="shorts_cant_play_now">Nie można teraz odtworzyć tego filmu Shorts.</string>
+    <!-- Shorts tab: bold heading over the reason a short failed. -->
+    <string name="shorts_cant_play_title">Nie można odtworzyć filmu Shorts</string>
+    <!-- Shorts tab: button under a load error, pill-shaped, keep short. -->
+    <string name="shorts_try_again">Spróbuj ponownie</string>
+
+    <!-- Short notes shown at the bottom of the Shorts tab. -->
+    <string name="shorts_sign_in_to_like">Zaloguj się, aby polubić film Shorts.</string>
+    <string name="shorts_like_failed">Nie udało się zaktualizować polubienia.</string>
+    <string name="shorts_sign_in_to_subscribe">Zaloguj się, aby subskrybować.</string>
+    <string name="shorts_subscription_failed">Nie udało się zaktualizować subskrypcji.</string>
+    <string name="shorts_channel_unavailable">Nie można otworzyć tego kanału.</string>
+
+    <!-- Accessibility labels (read by screen readers) of the Shorts glass bar's icon buttons. -->
+    <string name="shorts_back">Wstecz</string>
+    <string name="shorts_like">Lubię to</string>
+    <string name="shorts_comments">Komentarze</string>
+    <string name="shorts_share">Udostępnij</string>
+    <string name="shorts_channel">Kanał</string>
+
+    <!-- Channel card over a short (228 dp wide card, one line each). -->
+    <string name="shorts_subscribe">Subskrybuj</string>
+    <string name="shorts_unsubscribe">Anuluj subskrypcję</string>
+    <string name="shorts_go_to_channel">Przejdź do kanału</string>
+    <!-- Accessibility labels of the channel card's bell button. -->
+    <string name="shorts_bell_on">Dzwonek włączony: każdy nowy film. Kliknij, aby wyłączyć</string>
+    <string name="shorts_bell_off">Dzwonek: powiadomienie o każdym nowym filmie</string>
+</resources>

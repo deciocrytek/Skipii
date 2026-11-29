@@ -58,6 +58,12 @@ data class VideoItem(
     val uploaded: String?,
     /** The card's own "Not interested" / "Don't recommend channel" (signed-in feeds only, #16). */
     val feedback: CardFeedback? = null,
+    /** On air now (Live.kt): [views] is how many are watching, [durationSec] 0. */
+    val live: Boolean = false,
+    /** A scheduled live stream or premiere that hasn't begun: [views] is how many are waiting. */
+    val upcoming: Boolean = false,
+    /** When an [upcoming] stream is due to start, epoch seconds; 0 when the card didn't say. */
+    val startsAt: Long = 0,
 )
 
 /** Tokens YouTube puts on a signed-in card for its feedback items; sent back as they are ([InnerTube.sendFeedback]). */
@@ -89,6 +95,10 @@ data class VideoDetails(
     val audioTracks: List<AudioTrack> = emptyList(),
     /** The active audio track's id ([AudioTrack.id]), or null for single-track / unknown. */
     val audioTrackId: String? = null,
+    /** On air now: played from YouTube's live manifest with up to 4 hours to rewind (Live.kt). */
+    val live: Boolean = false,
+    /** When a [live] stream began (epoch ms), 0 if YouTube didn't say. */
+    val liveSince: Long = 0,
 )
 
 @Immutable
@@ -171,6 +181,10 @@ data class CommentsPage(
     val chapters: List<Chapter> = emptyList(),
     /** YouTube's sort choices for these comments (Top / Newest), from the first page's header; empty on later pages. */
     val sorts: List<CommentSort> = emptyList(),
+    /** The same watch page's live chat (LiveChat.kt), null for a video without one. */
+    val liveChat: LiveChatEntry? = null,
+    /** A live stream's watching count off the same page, -1 if none. */
+    val watching: Long = -1,
 )
 
 /** Everything the app asks of YouTube goes through here. All calls are blocking-safe (IO). */
@@ -221,6 +235,7 @@ object YouTube {
         val info = if (wait) BotCheck.retrying(id, load) else BotCheck.withoutWaiting(id, load)
         val audioTracks = AudioTracks.from(info)
         val picked = StreamSelection.pick(info, id)
+        val live = StreamSelection.isLive(info)
         VideoDetails(
             item = VideoItem(
                 id = id,
@@ -229,10 +244,13 @@ object YouTube {
                 channelUrl = info.uploaderUrl,
                 thumbnail = info.thumbnails.bestUrl(),
                 avatar = info.uploaderAvatars.bestUrl(targetWidth = 96),
-                durationSec = info.duration,
+                durationSec = if (live) 0 else info.duration,
                 views = info.viewCount,
-                uploaded = uploadedText(info.textualUploadDate, info.uploadDate),
+                uploaded = if (live) null else uploadedText(info.textualUploadDate, info.uploadDate),
+                live = live,
             ),
+            live = live,
+            liveSince = if (live) info.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli() ?: 0L else 0L,
             description = info.description?.let { d ->
                 if (d.type == org.schabi.newpipe.extractor.stream.Description.HTML) Description.fromHtml(d.content)
                 else Description.fromPlain(d.content)
@@ -241,7 +259,8 @@ object YouTube {
             subscribers = info.uploaderSubscriberCount,
             related = info.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() },
             // A just-ended live stream plays from YouTube's manifest for it (YouTubeMediaSourceFactory), so it needs one.
-            playable = picked.isPlayable && (
+            // Live: YouTube's own manifest for the stream (YouTubeMediaSourceFactory.liveSource).
+            playable = if (live) info.dashMpdUrl.isNotBlank() || info.hlsUrl.isNotBlank() else picked.isPlayable && (
                 info.streamType != StreamType.POST_LIVE_STREAM || info.dashMpdUrl.isNotBlank() ||
                     (picked.video?.let(PostLiveManifests::cached) != null && picked.audio?.let(PostLiveManifests::cached) != null)
                 ),
@@ -284,8 +303,9 @@ object YouTube {
     }
 
     private fun StreamInfoItem.toVideoItem(): VideoItem? {
-        // Live and upcoming entries need HLS handling that isn't built yet.
-        if (streamType != StreamType.VIDEO_STREAM) return null
+        // Live streams only while Settings › Playback › Live streams is on (Live.kt).
+        val live = streamType == StreamType.LIVE_STREAM || streamType == StreamType.AUDIO_LIVE_STREAM
+        if (streamType != StreamType.VIDEO_STREAM && !(live && LiveSetting.show)) return null
         val id = runCatching { service.streamLHFactory.getId(url) }.getOrNull() ?: return null
         return VideoItem(
             id = id,
@@ -294,9 +314,10 @@ object YouTube {
             channelUrl = uploaderUrl,
             thumbnail = thumbnails.bestUrl(),
             avatar = uploaderAvatars.bestUrl(targetWidth = 96),
-            durationSec = duration,
+            durationSec = if (live) 0 else duration,
             views = viewCount,
-            uploaded = uploadedText(textualUploadDate, uploadDate),
+            uploaded = if (live) null else uploadedText(textualUploadDate, uploadDate),
+            live = live,
         )
     }
 
@@ -358,9 +379,15 @@ object StreamCache {
     private const val MAX_AGE_MS = 4 * 60 * 60 * 1000L
     /** A load whose stream request was refused ([keepRefused]): the next open after this tries again. */
     private const val REFUSED_MAX_AGE_MS = 10 * 60 * 1000L
+    /** A live stream's watching count and its manifest's links (good for ~6 h) age faster than a video's. */
+    private const val LIVE_MAX_AGE_MS = 30 * 60 * 1000L
     private class Entry(val info: StreamInfo, val loadedAt: Long, val refused: Boolean = false) {
-        val fresh get() = System.currentTimeMillis() - loadedAt < if (refused) REFUSED_MAX_AGE_MS else MAX_AGE_MS
+        val fresh get() = System.currentTimeMillis() - loadedAt <
+            if (refused) REFUSED_MAX_AGE_MS else if (StreamSelection.isLive(info)) LIVE_MAX_AGE_MS else MAX_AGE_MS
     }
+
+    /** [id] is a live stream on air (its cached details say so): the service gives it the live rules (Live.kt). */
+    fun isLive(id: String): Boolean = entries[id]?.info?.let(StreamSelection::isLive) == true
     private val entries = ConcurrentHashMap<String, Entry>()
 
     /**
@@ -394,19 +421,21 @@ object StreamCache {
             val startedAt = SystemClock.elapsedRealtime()
             StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id)).also {
                 val picked = StreamSelection.pick(it, id)
+                // A live stream plays from YouTube's manifest, not from separate links.
+                val hasStreams = picked.usesSeparate || (StreamSelection.isLive(it) && (it.dashMpdUrl.isNotBlank() || it.hlsUrl.isNotBlank()))
                 // Details came, but the stream request was refused: a bot check, not a dead
                 // video (or one with only ANDROID's 360p combined stream), so nothing is
                 // cached and the load can be retried.
-                if (!picked.usesSeparate && BotCheck.refusedSince(id, startedAt)) throw StreamsRefused(id, it)
+                if (!hasStreams && BotCheck.refusedSince(id, startedAt)) throw StreamsRefused(id, it)
                 // No stream links because the request for them stalled (NewPipe carries on without it): a stall, tried
                 // again (Net.onceMoreAfterStall), never kept for hours as a video with only its 360p combined stream.
-                if (!picked.usesSeparate && Net.lastStallAt >= startedAt) throw java.io.InterruptedIOException("stream links request stalled for $id")
+                if (!hasStreams && Net.lastStallAt >= startedAt) throw java.io.InterruptedIOException("stream links request stalled for $id")
                 if (it.streamType == StreamType.POST_LIVE_STREAM) PostLiveManifests.prepare(it, picked)
                 entries[id] = Entry(it, System.currentTimeMillis())
                 Net.noteMediaHost((picked.video ?: picked.muxed)?.content)
                 AppLog.i(
                     "Skipii",
-                    "links for $id in ${SystemClock.elapsedRealtime() - startedAt} ms${if (it.streamType == StreamType.POST_LIVE_STREAM) " (live stream that just ended)" else ""}: " +
+                    "links for $id in ${SystemClock.elapsedRealtime() - startedAt} ms${if (it.streamType == StreamType.POST_LIVE_STREAM) " (live stream that just ended)" else if (StreamSelection.isLive(it)) " (live now, ${if (it.hlsUrl.isNotBlank()) "HLS" else "DASH"})" else ""}: " +
                         "video ${StreamSelection.heights(it).takeIf { h -> h.isNotEmpty() }?.joinToString("/", postfix = "p") ?: "none usable (${it.videoOnlyStreams.size} offered)"}, " +
                         "${it.audioStreams.size} audio (${AudioTracks.from(it).size.coerceAtLeast(1)} track(s)), ${it.videoStreams.size} combined; " +
                         "picked ${picked.video?.let { v -> "itag ${v.itag} ${v.height}p" } ?: "no video"} + ${picked.audio?.let { a -> "itag ${a.itag}${a.audioTrackId?.let { t -> " [$t]" }.orEmpty()}" } ?: "no audio"}",
@@ -570,6 +599,9 @@ object StreamSelection {
      */
     fun side(stream: VideoStream): Int = if (stream.width > 0 && stream.height > 0) minOf(stream.width, stream.height) else stream.height
 
+    /** On air now: YouTube's manifest is played (Live.kt), with its own qualities, so the plain-link rules don't apply. */
+    fun isLive(info: StreamInfo): Boolean = info.streamType == StreamType.LIVE_STREAM || info.streamType == StreamType.AUDIO_LIVE_STREAM
+
     /**
      * A live stream that just ended ("post-live DVR", problem report 2026-11-26) comes with no plain links: every
      * stream is DASH, its [Stream.getContent] the base of numbered segments [ItagItem.targetDurationSec] long.
@@ -644,10 +676,12 @@ object StreamSelection {
             .sortedBy { it.height }
     }
 
-    fun heights(info: StreamInfo): List<Int> = videoCandidates(info)
-        .map { side(it) }
-        .distinct()
-        .sortedDescending()
+    fun heights(info: StreamInfo): List<Int> =
+        // Live: the qualities in YouTube's manifest (the media source keeps only the one picked, LiveQualityParser).
+        (if (isLive(info)) info.videoOnlyStreams.filter { it.height > 0 && DecoderLimits.allows(side(it), it.fps) } else videoCandidates(info))
+            .map { side(it) }
+            .distinct()
+            .sortedDescending()
 }
 
 /**

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="other">%1$s đang xem</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="other">%1$s đang chờ</item>
+    </plurals>
+    <string name="live_badge">TRỰC TIẾP</string>
+    <string name="live_upcoming">Sắp diễn ra</string>
+    <string name="live_started">Bắt đầu %1$s</string>
+    <string name="live_scheduled_for">Lên lịch vào %1$s</string>
+    <string name="live_countdown_days">%1$s ngày %2$s</string>
+    <string name="live_starts_in">Bắt đầu sau</string>
+    <string name="live_starting_soon">Sắp bắt đầu</string>
+    <string name="live_notify_me">Nhắc tôi</string>
+    <string name="live_notify_me_long">Nhắc tôi khi bắt đầu</string>
+    <string name="live_notify_set">Đã đặt lời nhắc</string>
+    <string name="live_notify_note">Skipii gửi thông báo lúc %1$s, dù đã đăng nhập hay chưa.</string>
+    <string name="live_notify_note_unknown">Skipii gửi thông báo khi bắt đầu, dù đã đăng nhập hay chưa.</string>
+    <string name="live_notify_added">Bạn sẽ nhận thông báo khi bắt đầu</string>
+    <string name="live_notify_removed">Đã xóa lời nhắc</string>
+    <string name="live_notify_allow">Cho phép thông báo để nhận lời nhắc</string>
+    <string name="live_go_live">Về trực tiếp</string>
+    <string name="live_behind">Chậm %1$s</string>
+    <string name="live_behind_live">so với trực tiếp</string>
+    <string name="live_now">Bây giờ</string>
+    <string name="live_reminder_channel">Lời nhắc trực tiếp</string>
+    <string name="live_reminder_channel_description">Khi một buổi phát trực tiếp bạn muốn được nhắc bắt đầu</string>
+    <string name="live_reminder_live">%1$s đang phát trực tiếp</string>
+    <string name="live_reminder_starting">%1$s sắp bắt đầu</string>
+    <string name="live_chat">Trò chuyện trực tiếp</string>
+    <string name="live_chat_replay">Phát lại trò chuyện</string>
+    <string name="live_chat_top">Trò chuyện hàng đầu</string>
+    <string name="live_chat_all">Tất cả</string>
+    <string name="live_chat_newest">Đến tin mới nhất</string>
+    <string name="live_chat_hint">Trò chuyện với tên %1$s…</string>
+    <string name="live_chat_hint_plain">Viết gì đó…</string>
+    <string name="live_chat_sign_in">Đăng nhập để trò chuyện</string>
+    <string name="live_chat_off">Trò chuyện đã tắt cho buổi phát này</string>
+    <string name="live_chat_waiting">Đang chờ tin nhắn…</string>
+    <string name="live_chat_failed">Không tải được trò chuyện</string>
+    <string name="live_chat_send">Gửi</string>
+    <string name="live_chat_send_failed">Không gửi được tin nhắn</string>
+    <string name="live_chat_cant_send">Chỉ một số người được viết trong cuộc trò chuyện này</string>
+    <string name="live_chat_close">Đóng trò chuyện</string>
+    <string name="live_chat_show">Hiện trò chuyện</string>
+    <string name="live_chat_hide">Ẩn trò chuyện</string>
+    <string name="live_setting">Phát trực tiếp</string>
+    <string name="live_setting_on">Hiện trong nguồn cấp và tìm kiếm, cả buổi đã lên lịch</string>
+    <string name="live_setting_off">Ẩn ở mọi nơi</string>
+</resources>

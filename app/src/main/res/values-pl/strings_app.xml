@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bottom tab bar labels (MainActivity Tab, drawn by NavBar). Tight: the selected tab shows its label
+         beside the icon in a shared pill; keep as short as possible (~12 characters). -->
+    <string name="app_tab_home">Główna</string>
+    <string name="app_tab_subscriptions">Subskrypcje</string>
+    <!-- YouTube's name for its short vertical videos; most languages keep "Shorts". -->
+    <string name="app_tab_shorts">Shorts</string>
+    <string name="app_tab_search">Szukaj</string>
+    <string name="app_tab_library">Biblioteka</string>
+
+    <!-- Self-update: the Update pill in Home's header, beside the profile picture. Short (~10 characters). -->
+    <string name="app_update_pill">Aktualizuj</string>
+    <!-- Update pill while installing. Short (~10 characters). -->
+    <string name="app_update_pill_installing">Instalacja</string>
+    <!-- Update pill after a failed download/install. Short (~10 characters). -->
+    <string name="app_update_pill_retry">Ponów</string>
+    <!-- Download progress, %1$s is a whole number 0-100 ("42%"). -->
+    <string name="app_update_percent">%1$s%%</string>
+    <!-- Title of the "What's new" sheet listing the release notes of a new version. -->
+    <string name="app_update_whats_new">Co nowego</string>
+    <!-- Download size of the new version, %1$s is a number with one decimal ("16.8"). -->
+    <string name="app_update_size_mb">%1$s MB</string>
+    <string name="app_update_no_notes">Do tej wersji nie opublikowano opisu zmian.</string>
+    <!-- The What's new sheet's full-width button. -->
+    <string name="app_update_button">Aktualizuj</string>
+    <!-- The sheet's button while downloading, %1$s is a whole number 0-100. -->
+    <string name="app_update_downloading">Pobieranie %1$s%%</string>
+    <string name="app_update_installing">Instalowanie…</string>
+    <string name="app_update_try_again">Spróbuj ponownie</string>
+    <!-- Notification channel name (Android Settings › Notifications). -->
+    <string name="app_update_channel">Aktualizacje aplikacji</string>
+    <!-- Notification after the app updated itself, %1$s is the version ("0.5.79"). -->
+    <string name="app_updated_title">Skipii zaktualizowano do wersji %1$s</string>
+    <string name="app_updated_text">Kliknij, aby otworzyć</string>
+
+    <!-- The Subscribe button (player and channel page). Short: shares a row with the bell key. -->
+    <string name="app_subscribe">Subskrybuj</string>
+    <string name="app_subscribed">Subskrybujesz</string>
+    <!-- Accessibility labels of the bell key next to Subscribed. -->
+    <string name="app_bell_on_description">Dzwonek włączony: każdy nowy film. Kliknij, aby wyłączyć</string>
+    <string name="app_bell_off_description">Dzwonek: powiadomienie o każdym nowym filmie</string>
+    <!-- Messages after turning a channel's bell on/off. %1$s is the channel's name. -->
+    <string name="app_bell_on_message">Każdy nowy film z kanału %1$s</string>
+    <string name="app_bell_off_message">Powiadomienia z kanału %1$s wyłączone</string>
+    <!-- Same, when the channel's name isn't known. -->
+    <string name="app_bell_on_message_unnamed">Każdy nowy film z tego kanału</string>
+    <string name="app_bell_off_message_unnamed">Powiadomienia z tego kanału wyłączone</string>
+    <string name="app_bell_failed">Nie udało się zmienić ustawienia dzwonka.</string>
+    <!-- Notifications were refused when asked (Android 13+). -->
+    <string name="app_bell_allow_notifications">Zezwól Skipii na powiadomienia, aby korzystać z dzwonka.</string>
+    <!-- Notifications are off in Android's settings; the settings page opens next. -->
+    <string name="app_bell_turn_on_notifications">Włącz powiadomienia Skipii, aby korzystać z dzwonka.</string>
+
+    <!-- Notification channel for new videos from channels with the bell on (Android Settings › Notifications). -->
+    <string name="app_new_videos_channel">Nowe filmy</string>
+    <string name="app_new_videos_channel_description">Każdy nowy film z kanałów z włączonym dzwonkiem</string>
+    <!-- A new-video notification's title when the channel's name isn't known. -->
+    <string name="app_new_video_unnamed">Nowy film</string>
+
+    <!-- The signed-in account's name when Google's page didn't give one. -->
+    <string name="app_account_fallback_name">Konto YouTube</string>
+    <!-- Errors shown on the signed-in feeds. %1$s is an HTTP status code ("403"). -->
+    <string name="app_error_session_rejected">YouTube odrzucił sesję (%1$s). Spróbuj zalogować się ponownie.</string>
+    <string name="app_error_youtube_returned">YouTube zwrócił błąd %1$s</string>
+    <!-- The live activity's notification channel, and its skip buttons. %1$s = seconds ("10"). -->
+    <string name="app_live_channel">Odtwarzanie w tle</string>
+    <string name="app_live_channel_description">Sterowanie odtwarzaniem, gdy Skipii nie jest na ekranie</string>
+    <string name="app_live_back">−%1$s s</string>
+    <string name="app_live_forward">+%1$s s</string>
+    <string name="app_tab_subscriptions_short">Subskr.</string>
+    <string name="app_link_playlist">Playlista</string>
+    <string name="app_link_unsupported">Skipii nie może otworzyć tego linku</string>
+</resources>

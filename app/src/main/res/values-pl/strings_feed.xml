@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Your feed: filters for Home and Subscriptions (0.6.0) ─────────────── -->
+    <string name="feed_title">Twój feed</string>
+    <!-- The header's filter button (for screen readers). -->
+    <string name="feed_filters">Filtry feedu</string>
+    <plurals name="feed_hiding">
+        <item quantity="one">Ukryto teraz %1$s film</item>
+        <item quantity="few">Ukryto teraz %1$s filmy</item>
+        <item quantity="many">Ukryto teraz %1$s filmów</item>
+        <item quantity="other">Ukryto teraz %1$s filmu</item>
+    </plurals>
+    <string name="feed_hiding_none">Nic nie jest teraz ukryte</string>
+    <string name="feed_hide_watched">Ukrywaj obejrzane filmy</string>
+    <string name="feed_hide_watched_line">Obejrzane w Skipii do końca lub prawie do końca</string>
+    <string name="feed_shorter_than">Ukrywaj filmy krótsze niż</string>
+    <string name="feed_off">Wył.</string>
+    <!-- "3 min" -->
+    <string name="feed_minutes">%1$s min</string>
+    <string name="feed_muted_words">Wyciszone słowa</string>
+    <string name="feed_add">Dodaj</string>
+    <string name="feed_word_hint">Słowo lub fraza</string>
+    <string name="feed_add_word">Dodaj słowo</string>
+    <!-- Remove a muted word or channel (for screen readers). -->
+    <string name="feed_unmute">Wyłącz wyciszenie: %1$s</string>
+    <string name="feed_muted_channels">Wyciszone kanały</string>
+    <string name="feed_muted_channels_none">Przytrzymaj dowolny film, aby wyciszyć jego kanał</string>
+    <string name="feed_subscription_shorts">Shorts z subskrypcji</string>
+    <string name="feed_subscription_shorts_line">Rząd Shorts z twoich subskrypcji na karcie Główna i w Subskrypcjach, nawet gdy karta Shorts jest wyłączona</string>
+    <!-- Long-press menu row, and its note. -->
+    <string name="feed_mute_channel">Wycisz ten kanał</string>
+    <string name="feed_muted">Wyciszono kanał %1$s</string>
+    <string name="feed_filtered_out_title">Wszystko tutaj zostało odfiltrowane</string>
+    <string name="feed_filtered_out_body">Twoje filtry ukrywają wszystkie wczytane dotąd filmy.</string>
+    <string name="feed_edit_filters">Edytuj filtry</string>
+    <string name="feed_load_more">Wczytaj więcej</string>
+    <!-- ── Subscription groups ── -->
+    <string name="feed_group_all">Wszystkie</string>
+    <string name="feed_group_add">Grupa</string>
+    <string name="feed_group_new">Nowa grupa</string>
+    <string name="feed_group_edit">Edytuj grupę</string>
+    <string name="feed_group_name_hint">Nazwa grupy</string>
+    <string name="feed_group_search_hint">Znajdź kanał</string>
+    <plurals name="feed_group_picked">
+        <item quantity="one">%1$s kanał</item>
+        <item quantity="few">%1$s kanały</item>
+        <item quantity="many">%1$s kanałów</item>
+        <item quantity="other">%1$s kanału</item>
+    </plurals>
+    <string name="feed_group_no_channels">Twoje subskrypcje pojawią się tutaj po wczytaniu.</string>
+    <string name="feed_group_delete">Usuń</string>
+    <string name="feed_group_save">Zapisz</string>
+    <string name="feed_unwatched_only">Tylko nieobejrzane</string>
+    <string name="feed_group_empty_title">Nic nowego w „%1$s”</string>
+    <string name="feed_group_empty_body">Wśród wczytanych dotąd filmów nie ma nic z tych kanałów.</string>
+    <!-- ── Watch later by length ── -->
+    <string name="feed_wl_any">Dowolna długość</string>
+    <string name="feed_wl_under10">Poniżej 10 min</string>
+    <string name="feed_wl_10to30">10–30 min</string>
+    <string name="feed_wl_over30">Ponad 30 min</string>
+    <string name="feed_hide_watched_chip">Ukryj obejrzane</string>
+    <string name="feed_pick_one">Wybierz coś za mnie</string>
+    <plurals name="feed_count">
+        <item quantity="one">%1$s film</item>
+        <item quantity="few">%1$s filmy</item>
+        <item quantity="many">%1$s filmów</item>
+        <item quantity="other">%1$s filmu</item>
+    </plurals>
+    <plurals name="feed_count_so_far">
+        <item quantity="one">Na razie %1$s…</item>
+        <item quantity="few">Na razie %1$s…</item>
+        <item quantity="many">Na razie %1$s…</item>
+        <item quantity="other">Na razie %1$s…</item>
+    </plurals>
+    <string name="feed_none_match">Nic na tej liście nie pasuje do tych wyborów.</string>
+</resources>

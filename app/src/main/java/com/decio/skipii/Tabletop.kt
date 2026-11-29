@@ -121,6 +121,16 @@ private fun TimeRow(player: PlayerState, scrubMs: Long?) {
     val duration = player.durationMs
     val chapter = player.chapterAt(position)
     Row(verticalAlignment = Alignment.CenterVertically) {
+        // Live: LIVE (tap = go live) and how far behind, nothing to count down.
+        if (player.isLive) {
+            LiveChip(player)
+            val behind = if (scrubMs != null) (player.liveEdgeMs - scrubMs).coerceAtLeast(0L) else player.liveBehindMs
+            Text(
+                if (behind >= LiveBehindMs) "  " + behindText(behind) else "", color = DeckInk, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f),
+            )
+            return@Row
+        }
         Text(
             formatDuration(position) + " / " + formatDuration(duration),
             color = if (scrubMs != null) MaterialTheme.colorScheme.primary else DeckInk,
@@ -144,13 +154,13 @@ private fun TimeRow(player: PlayerState, scrubMs: Long?) {
 private fun ScrubSurface(player: PlayerState, onScrub: (Long?) -> Unit) {
     val c = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val duration = player.durationMs.coerceAtLeast(1L)
+    val duration = player.seekSpanMs.coerceAtLeast(1L)
     val boards = player.details?.storyboards.orEmpty()
     val chapters = player.details?.chapters.orEmpty()
     val sheets = rememberStoryboardSheets(player)
     var width by remember { mutableStateOf(1) }
     var scrub by remember { mutableStateOf<Float?>(null) }
-    val shown = scrub ?: (player.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val shown = scrub ?: (player.shownPositionMs.toFloat() / duration).coerceIn(0f, 1f)
     val lift by animateFloatAsState(if (scrub != null) 1f else 0f, label = "scrubLift")
     val shape = RoundedCornerShape(16.dp)
     Box(Modifier.fillMaxWidth()) {

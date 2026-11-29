@@ -259,7 +259,9 @@ class LiveActivity(
     private fun build(title: String, channel: String?, videoId: String): Notification {
         val playing = player.playWhenReady
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
-        val position = player.currentPosition.coerceAtLeast(0)
+        // A stream on air: the bar is its rewind window, full at the live edge; the chip says LIVE (Live.kt).
+        val live = player.isCurrentMediaItemLive
+        val position = if (live && duration != null) (duration - player.liveBehindMs()).coerceAtLeast(0) else player.currentPosition.coerceAtLeast(0)
         val step = (player.seekBackIncrement / 1000).toInt()
         val open = Intent(service, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
@@ -279,7 +281,10 @@ class LiveActivity(
             .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
             .apply {
                 // The chip counts the time left down by itself; wall time, so a 2× video counts at 2×.
-                if (player.isPlaying && duration != null) {
+                if (live) {
+                    setShowWhen(false)
+                    if (android.os.Build.VERSION.SDK_INT >= 36) runCatching { setShortCriticalText(str(R.string.live_badge)) }
+                } else if (player.isPlaying && duration != null) {
                     val speed = player.playbackParameters.speed.coerceAtLeast(0.1f)
                     setWhen(System.currentTimeMillis() + ((duration - position).coerceAtLeast(0) / speed).toLong())
                     setUsesChronometer(true)

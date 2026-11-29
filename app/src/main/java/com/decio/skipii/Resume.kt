@@ -42,6 +42,9 @@ object ResumeStore {
     /** Where to start [id], or 0. */
     fun startPosition(id: String): Long = positions[id]?.first ?: 0L
 
+    /** The spot kept for [id], else the player's default position (a live stream's is its edge). */
+    fun startPositionOrUnset(id: String): Long = positions[id]?.first ?: androidx.media3.common.C.TIME_UNSET
+
     /** 0..1 watched, or null if never started / finished. For thumbnail bars. */
     fun progress(id: String): Float? {
         val (pos, dur) = positions[id] ?: return null
@@ -163,14 +166,24 @@ class ResumeSaver(private val player: Player) : Player.Listener {
     private var lastId: String? = null
     private val tick = object : Runnable {
         override fun run() {
+            if (player.isCurrentMediaItemLive) liveSeconds += 5
             saveNow()
             if (player.isPlaying) handler.postDelayed(this, 5_000)
         }
     }
 
+    /** Seconds of a live stream played, counted by the 5 s tick: a minute marks it watched (it has no end). */
+    private var liveSeconds = 0
+
     fun saveNow() {
         val id = player.currentMediaItem?.mediaId ?: return
+        if (lastId != id) liveSeconds = 0
         lastId = id
+        // A live stream's spot is in a window that moves with the stream: nothing to come back to (Live.kt).
+        if (player.isCurrentMediaItemLive || StreamCache.isLive(id)) {
+            if (liveSeconds >= 60) WatchedStore.mark(id)
+            return
+        }
         ResumeStore.save(id, player.currentPosition, player.duration)
         val duration = player.duration
         if (duration > 0 && duration != C.TIME_UNSET && player.currentPosition >= duration * WatchedStore.Share) WatchedStore.mark(id)
@@ -192,7 +205,7 @@ class ResumeSaver(private val player: Player) : Player.Listener {
         // Leaving a video (auto-advance, skip): record where the old one ended.
         val oldId = oldPosition.mediaItem?.mediaId
         if (oldId != null && oldId != newPosition.mediaItem?.mediaId) {
-            val duration = player.duration.takeIf { lastId == oldId } ?: 0L
+            val duration = player.duration.takeIf { lastId == oldId && !StreamCache.isLive(oldId) } ?: 0L
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) { ResumeStore.save(oldId, Long.MAX_VALUE, Long.MAX_VALUE); WatchedStore.mark(oldId) }
             else if (duration > 0) {
                 ResumeStore.save(oldId, oldPosition.positionMs, duration)

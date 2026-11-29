@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="one">%1$s зритель</item>
+        <item quantity="few">%1$s зрителя</item>
+        <item quantity="many">%1$s зрителей</item>
+        <item quantity="other">%1$s зрителя</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$s ждёт</item>
+        <item quantity="few">%1$s ждут</item>
+        <item quantity="many">%1$s ждут</item>
+        <item quantity="other">%1$s ждут</item>
+    </plurals>
+    <string name="live_badge">ЭФИР</string>
+    <string name="live_upcoming">Скоро</string>
+    <string name="live_started">Начало: %1$s</string>
+    <string name="live_scheduled_for">Запланировано на %1$s</string>
+    <string name="live_countdown_days">%1$s дн. %2$s</string>
+    <string name="live_starts_in">Начнётся через</string>
+    <string name="live_starting_soon">Скоро начнётся</string>
+    <string name="live_notify_me">Напомнить</string>
+    <string name="live_notify_me_long">Напомнить, когда начнётся</string>
+    <string name="live_notify_set">Напоминание включено</string>
+    <string name="live_notify_note">Skipii пришлёт уведомление в %1$s, с входом в аккаунт или без.</string>
+    <string name="live_notify_note_unknown">Skipii пришлёт уведомление, когда начнётся, с входом в аккаунт или без.</string>
+    <string name="live_notify_added">Вы получите уведомление, когда начнётся</string>
+    <string name="live_notify_removed">Напоминание удалено</string>
+    <string name="live_notify_allow">Разрешите уведомления, чтобы получать напоминания</string>
+    <string name="live_go_live">В прямой эфир</string>
+    <string name="live_behind">Отставание %1$s</string>
+    <string name="live_behind_live">от прямого эфира</string>
+    <string name="live_now">Сейчас</string>
+    <string name="live_reminder_channel">Напоминания о трансляциях</string>
+    <string name="live_reminder_channel_description">Когда начинается трансляция, о которой вы просили напомнить</string>
+    <string name="live_reminder_live">%1$s в эфире</string>
+    <string name="live_reminder_starting">%1$s начинает трансляцию</string>
+    <string name="live_chat">Чат</string>
+    <string name="live_chat_replay">Повтор чата</string>
+    <string name="live_chat_top">Лучшие сообщения</string>
+    <string name="live_chat_all">Все</string>
+    <string name="live_chat_newest">К новым сообщениям</string>
+    <string name="live_chat_hint">Писать как %1$s…</string>
+    <string name="live_chat_hint_plain">Напишите что-нибудь…</string>
+    <string name="live_chat_sign_in">Войдите, чтобы писать в чат</string>
+    <string name="live_chat_off">Чат отключён для этой трансляции</string>
+    <string name="live_chat_waiting">Ждём сообщений…</string>
+    <string name="live_chat_failed">Не удалось загрузить чат</string>
+    <string name="live_chat_send">Отправить</string>
+    <string name="live_chat_send_failed">Не удалось отправить сообщение</string>
+    <string name="live_chat_cant_send">Писать в этот чат могут не все</string>
+    <string name="live_chat_close">Закрыть чат</string>
+    <string name="live_chat_show">Показать чат</string>
+    <string name="live_chat_hide">Скрыть чат</string>
+    <string name="live_setting">Трансляции</string>
+    <string name="live_setting_on">В лентах и поиске, вместе с запланированными</string>
+    <string name="live_setting_off">Скрыты везде</string>
+</resources>

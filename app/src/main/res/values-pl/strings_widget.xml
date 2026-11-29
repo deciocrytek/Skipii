@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Home-screen widgets (0.6.0) ───────────────────────────────────── -->
+    <string name="widget_player_name">Odtwarzacz Skipii</string>
+    <string name="widget_player_desc">Co jest odtwarzane, z elementami sterującymi, i co możesz dokończyć</string>
+    <string name="widget_upnext_name">Następny</string>
+    <string name="widget_upnext_desc">Następny film w Twojej kolejce</string>
+    <string name="widget_search_name">Szukaj w Skipii</string>
+    <string name="widget_search_desc">Otwiera wyszukiwarkę Skipii</string>
+    <string name="widget_playing">Skipii · Odtwarzanie</string>
+    <string name="widget_paused">Skipii · Wstrzymano</string>
+    <string name="widget_continue">Oglądaj dalej</string>
+    <string name="widget_nothing">Nic nie jest odtwarzane</string>
+    <string name="widget_queue_empty">Twoja kolejka jest pusta</string>
+    <string name="widget_back">Wstecz</string>
+    <string name="widget_forward">Do przodu</string>
+</resources>

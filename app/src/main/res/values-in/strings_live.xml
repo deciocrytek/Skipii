@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="other">%1$s menonton</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="other">%1$s menunggu</item>
+    </plurals>
+    <string name="live_badge">LIVE</string>
+    <string name="live_upcoming">Mendatang</string>
+    <string name="live_started">Dimulai %1$s</string>
+    <string name="live_scheduled_for">Dijadwalkan %1$s</string>
+    <string name="live_countdown_days">%1$s h %2$s</string>
+    <string name="live_starts_in">Dimulai dalam</string>
+    <string name="live_starting_soon">Segera dimulai</string>
+    <string name="live_notify_me">Ingatkan</string>
+    <string name="live_notify_me_long">Ingatkan saat dimulai</string>
+    <string name="live_notify_set">Pengingat aktif</string>
+    <string name="live_notify_note">Skipii mengirim notifikasi pukul %1$s, login atau tidak.</string>
+    <string name="live_notify_note_unknown">Skipii mengirim notifikasi saat dimulai, login atau tidak.</string>
+    <string name="live_notify_added">Kamu akan dapat notifikasi saat dimulai</string>
+    <string name="live_notify_removed">Pengingat dihapus</string>
+    <string name="live_notify_allow">Izinkan notifikasi untuk mendapat pengingat</string>
+    <string name="live_go_live">Ke siaran langsung</string>
+    <string name="live_behind">Tertinggal %1$s</string>
+    <string name="live_behind_live">di belakang siaran langsung</string>
+    <string name="live_now">Sekarang</string>
+    <string name="live_reminder_channel">Pengingat live</string>
+    <string name="live_reminder_channel_description">Saat streaming yang kamu minta diingatkan dimulai</string>
+    <string name="live_reminder_live">%1$s sedang live</string>
+    <string name="live_reminder_starting">%1$s akan dimulai</string>
+    <string name="live_chat">Live chat</string>
+    <string name="live_chat_replay">Putar ulang chat</string>
+    <string name="live_chat_top">Chat teratas</string>
+    <string name="live_chat_all">Semua</string>
+    <string name="live_chat_newest">Ke yang terbaru</string>
+    <string name="live_chat_hint">Chat sebagai %1$s…</string>
+    <string name="live_chat_hint_plain">Tulis sesuatu…</string>
+    <string name="live_chat_sign_in">Login untuk chat</string>
+    <string name="live_chat_off">Chat dinonaktifkan untuk streaming ini</string>
+    <string name="live_chat_waiting">Menunggu pesan…</string>
+    <string name="live_chat_failed">Chat tidak dapat dimuat</string>
+    <string name="live_chat_send">Kirim</string>
+    <string name="live_chat_send_failed">Pesanmu tidak dapat dikirim</string>
+    <string name="live_chat_cant_send">Hanya sebagian orang yang bisa menulis di chat ini</string>
+    <string name="live_chat_close">Tutup chat</string>
+    <string name="live_chat_show">Tampilkan chat</string>
+    <string name="live_chat_hide">Sembunyikan chat</string>
+    <string name="live_setting">Live streaming</string>
+    <string name="live_setting_on">Tampil di feed dan pencarian, termasuk yang dijadwalkan</string>
+    <string name="live_setting_off">Disembunyikan di mana-mana</string>
+</resources>

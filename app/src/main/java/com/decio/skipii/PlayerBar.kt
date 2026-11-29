@@ -514,7 +514,8 @@ internal fun Modifier.playerBarGestures(
             val startPanel = bar.panel.value
             val cardTravel = CardHeight.toPx() - restH
             val panelTravel = panelSize(bar.panelKind, player, bar.captionsAll, bar.chapterRows).height - restH
-            val duration = player.durationMs
+            // A live stream's span ends at the live edge (PlayerState.seekSpanMs).
+            val duration = player.seekSpanMs
             val trackPx = TrackWidth.toPx()
             // The knob sits under the thumb: the track (centred in the bar) maps straight onto the video.
             fun landingAt(x: Float): Long = (((x - size.width / 2f) / trackPx + 0.5f).coerceIn(0f, 1f) * duration).toLong()
@@ -966,7 +967,7 @@ internal fun BarProgress(bar: PlayerBarState, player: PlayerState, played: Anima
                 if (g <= 0f || player.durationMs <= 0L) return@drawBehind
                 val s = (bar.scrub.value * g).coerceAtLeast(0f)
                 val seen = s.coerceIn(0f, 1f)
-                val dur = player.durationMs.toFloat()
+                val dur = player.seekSpanMs.toFloat()
                 val r = scrubTrackRect(size.width, size.height, s)
                 val corner = lerpF(HairlineHeight.toPx() / 2f, 20.dp.toPx(), seen)
                 // Where playback is now, and (scrubbing) where it would land, under the thumb.
@@ -1001,6 +1002,11 @@ internal fun BarProgress(bar: PlayerBarState, player: PlayerState, played: Anima
                         drawRect(c.surfaceVariant, Offset(x - slit / 2f, r.top), Size(slit, r.height))
                     }
                 }
+                // Live: a dot past the line's end, red at the live edge, grey behind it (live-streams.html screen 2).
+                if (player.isLive) drawCircle(
+                    if (player.atLiveEdge) LiveRed else c.onSurfaceVariant.copy(alpha = 0.6f),
+                    radius = lerpF(3.5.dp.toPx(), 5.dp.toPx(), seen), center = Offset(r.right + lerpF(9.dp.toPx(), 12.dp.toPx(), seen), r.center.y), alpha = alpha,
+                )
                 // While scrubbing: "now" is a primary dot over the track (ringed in the bar's tone), and the
                 // knob — the landing spot — a line through the track under the thumb.
                 if (seen > 0f) {
@@ -1033,6 +1039,19 @@ internal fun BarProgress(bar: PlayerBarState, player: PlayerState, played: Anima
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The time on the left, the chapter on the right (Derek: a right thumb scrubbing hid the time).
+            if (player.isLive) {
+                // Live: how far behind the edge it would land ("−12:30", or LIVE), and when that went out.
+                val behind = (player.liveEdgeMs - shownMs).coerceAtLeast(0L)
+                Text(
+                    if (behind < LiveBehindMs) stringResource(R.string.live_badge) else behindText(behind),
+                    color = if (behind < LiveBehindMs) LiveRed else c.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    player.liveAiredAt(shownMs).takeIf { it > 0 }?.let(::airedAtText).orEmpty(), color = c.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1, textAlign = TextAlign.Right, modifier = Modifier.weight(1f).padding(start = 12.dp),
+                )
+                return@Row
+            }
             Text(
                 "${formatDuration(shownMs)} / ${formatDuration(player.durationMs)}",
                 color = c.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
@@ -1580,7 +1599,7 @@ internal fun ScrubOverlay(bar: PlayerBarState, player: PlayerState, sheets: Stor
     // The last frame shown: the preview keeps it while it fades away after the scrub ends.
     val last = remember { arrayOfNulls<Any>(2) }
     if (!bar.scrubShown) return
-    val duration = player.durationMs.coerceAtLeast(1L)
+    val duration = player.seekSpanMs.coerceAtLeast(1L)
     val boards = details?.storyboards.orEmpty()
     val best = boards.lastOrNull()
     // A smaller level with few sheets: fetched whole up front, shown while the sharp sheet loads.

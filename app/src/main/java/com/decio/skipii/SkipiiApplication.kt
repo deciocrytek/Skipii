@@ -20,7 +20,8 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         // First: everything below may already word something (str()).
         AppLanguage.init(this)
         NewPipe.init(NewPipeDownloader.instance)
-        // The iOS client only adds HLS livestream formats; Skipii plays VOD, so skip that request.
+        // The iOS client only adds HLS livestream formats; live streams play from the DASH manifest the other
+        // clients' answer already has (Live.kt), so that request is skipped.
         org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor.setFetchIosClient(false)
         ThemeSettings.init(this)
         QualityPreference.init(this)
@@ -35,6 +36,8 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         BackgroundPlay.init(this)
         AutoPip.init(this)
         LiveControls.init(this)
+        LiveSetting.init(this)
+        LiveReminders.init(this)
         CaptionSettings.init(this)
         CaptionTranslator.refresh()
         SearchHistory.init(this)
@@ -58,7 +61,7 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         // composition. An object first touched on a background thread (BotCheck from PlayerFallback's
         // request) made its state after the player's composition snapshot was taken, and reading it
         // there crashed: "Reading a state that was created after the snapshot was taken" (2026-11-21).
-        listOf<Any>(BotCheck, StreamRecovery, ChannelNames, Dismissed, IncomingLinks, StatusBarOverVideo, SharedVideoTexture, Downloads, WatchedStore, RecentVideos, FeedFilters, SubscriptionGroups, OpenDownloads)
+        listOf<Any>(BotCheck, StreamRecovery, ChannelNames, Dismissed, IncomingLinks, StatusBarOverVideo, SharedVideoTexture, LiveSetting, LiveReminders, Downloads, WatchedStore, RecentVideos, FeedFilters, SubscriptionGroups, OpenDownloads)
             .forEach { it.hashCode() }
         // Stream URLs are bound to the network they were fetched on: forget them on a switch.
         getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(

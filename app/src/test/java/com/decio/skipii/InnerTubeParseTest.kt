@@ -86,10 +86,12 @@ class InnerTubeParseTest {
         val chips = InnerTube.parseHomeChips(root)
         assertEquals("All", chips.first().title)
         assertEquals("the selected chip is the plain feed", null, chips.first().token)
-        assertEquals("21 captured, Live left out", 20, chips.size)
+        assertEquals("21 captured, all kept (live streams play since 0.6.8)", 21, chips.size)
         assertTrue(chips.drop(1).all { it.token != null })
-        assertTrue(chips.map { it.title }.containsAll(listOf("Music", "Gaming", "Rhythm & Blues", "Recently uploaded")))
-        assertTrue("live streams can't play", chips.none { it.title == "Live" })
+        assertTrue(chips.map { it.title }.containsAll(listOf("Music", "Gaming", "Rhythm & Blues", "Recently uploaded", "Live")))
+        // Live streams turned off (Settings › Playback): the Live chip is left out, as before.
+        LiveSetting.set(false)
+        try { assertTrue(InnerTube.parseHomeChips(root).none { it.title == "Live" }) } finally { LiveSetting.set(true) }
         val page = InnerTube.parseFeed(root)
         assertEquals(8, page.videos.size)
         assertNotNull("feed continuation", page.next)
@@ -106,7 +108,7 @@ class InnerTubeParseTest {
             getJSONObject("chipCloudChipRenderer").put("text", JSONObject().put("runs", JSONArray().put(JSONObject().put("text", "Your custom feed"))))
         })
         val chips = InnerTube.parseHomeChips(root)
-        assertEquals(20, chips.size)
+        assertEquals("21 captured (Live kept), the prompt one dropped", 21, chips.size)
         assertTrue(chips.none { it.title == "Your custom feed" })
     }
 
@@ -115,7 +117,7 @@ class InnerTubeParseTest {
      * "Now playing" on their thumbnails (movies.json) are live; a video whose channel is live right
      * now (`liveData` on the avatar only, home_chip_feed.json) is an ordinary upload and stays.
      */
-    @Test fun liveDropped() {
+    private fun liveRules() {
         val lockups = mutableListOf<JSONObject>()
         fixture("movies").walk { key, o -> if (key == "lockupViewModel") lockups += o }
         val badged = lockups.filter { "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE" in it.toString() }
@@ -138,6 +140,12 @@ class InnerTubeParseTest {
             .put(JSONObject().put("videoRenderer", renderer { put("upcomingEventData", JSONObject().put("startTime", "1793700000")) }))
             .put(JSONObject().put("videoRenderer", renderer { put("videoId", "kept_video1") }))))
         assertEquals(listOf("kept_video1"), page.videos.map { it.id })
+    }
+
+    @Test fun liveDropped() {
+        // Settings › Playback › Live streams off: today's rule, every live / scheduled stream left out.
+        LiveSetting.set(false)
+        try { liveRules() } finally { LiveSetting.set(true) }
     }
 
     /** The "Music" chip's answer (same capture): reloadContinuationItemsCommand on the feed's body, its own continuation. */

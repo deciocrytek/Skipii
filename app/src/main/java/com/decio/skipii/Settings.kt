@@ -101,6 +101,7 @@ import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -1023,6 +1024,7 @@ private fun entries(): List<Entry> = buildList {
     add(Entry(pb, "audio", str(R.string.bar_audio_only), listOf(str(R.string.settings_audio_only_line))))
     add(Entry(pb, "background", str(R.string.settings_background_play_title), listOf(str(R.string.settings_background_play_on), str(R.string.settings_background_play_off))))
     add(Entry(pb, "live", str(R.string.settings_live_title), listOf(str(R.string.settings_live_line), str(R.string.settings_live_words))))
+    add(Entry(pb, "live_streams", str(R.string.live_setting), listOf(str(R.string.live_setting_on), str(R.string.live_setting_off), str(R.string.live_chat))))
     val dl = SettingsPage.Downloads
     add(Entry(dl, "dl_manage", str(R.string.dl_set_manage), listOf(str(R.string.dl_title))))
     add(Entry(dl, "dl_queue", str(R.string.dl_set_queue), listOf(str(R.string.dl_set_queue_line))))
@@ -1414,6 +1416,17 @@ private fun PlaybackPage(player: PlayerState) {
                 icon = Icons.AutoMirrored.Rounded.VolumeUp,
             ) { FullscreenSwipes.turnVolume(it) }
         }
+    }
+    // Live streams (Live.kt): shown with scheduled ones, or left out everywhere as before 0.6.8.
+    Spacer(Modifier.height(14.dp))
+    Joined(1) { _, shape ->
+        SwitchSetting(
+            "live_streams", shape,
+            stringResource(R.string.live_setting),
+            stringResource(if (LiveSetting.show) R.string.live_setting_on else R.string.live_setting_off),
+            LiveSetting.show,
+            icon = Icons.Rounded.LiveTv,
+        ) { LiveSetting.set(it) }
     }
     Spacer(Modifier.height(14.dp))
     // Off screen.

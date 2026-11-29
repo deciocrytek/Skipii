@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="one">%1$s izliyor</item>
+        <item quantity="other">%1$s izliyor</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$s bekliyor</item>
+        <item quantity="other">%1$s bekliyor</item>
+    </plurals>
+    <string name="live_badge">CANLI</string>
+    <string name="live_upcoming">Yakında</string>
+    <string name="live_started">Başladı: %1$s</string>
+    <string name="live_scheduled_for">Planlanan: %1$s</string>
+    <string name="live_countdown_days">%1$s g %2$s</string>
+    <string name="live_starts_in">Başlamasına</string>
+    <string name="live_starting_soon">Birazdan başlıyor</string>
+    <string name="live_notify_me">Hatırlat</string>
+    <string name="live_notify_me_long">Başlayınca hatırlat</string>
+    <string name="live_notify_set">Hatırlatıcı kuruldu</string>
+    <string name="live_notify_note">Skipii saat %1$s olunca bildirim gönderir, oturum açık olsun ya da olmasın.</string>
+    <string name="live_notify_note_unknown">Skipii başladığında bildirim gönderir, oturum açık olsun ya da olmasın.</string>
+    <string name="live_notify_added">Başladığında bildirim alacaksın</string>
+    <string name="live_notify_removed">Hatırlatıcı kaldırıldı</string>
+    <string name="live_notify_allow">Hatırlatıcılar için bildirimlere izin ver</string>
+    <string name="live_go_live">Canlıya dön</string>
+    <string name="live_behind">%1$s geride</string>
+    <string name="live_behind_live">canlı yayının gerisinde</string>
+    <string name="live_now">Şimdi</string>
+    <string name="live_reminder_channel">Canlı yayın hatırlatıcıları</string>
+    <string name="live_reminder_channel_description">Hatırlatılmasını istediğin bir yayın başladığında</string>
+    <string name="live_reminder_live">%1$s şimdi canlı</string>
+    <string name="live_reminder_starting">%1$s başlıyor</string>
+    <string name="live_chat">Canlı sohbet</string>
+    <string name="live_chat_replay">Sohbet tekrarı</string>
+    <string name="live_chat_top">Öne çıkan sohbet</string>
+    <string name="live_chat_all">Tümü</string>
+    <string name="live_chat_newest">En yeniye git</string>
+    <string name="live_chat_hint">%1$s olarak sohbet et…</string>
+    <string name="live_chat_hint_plain">Bir şey yaz…</string>
+    <string name="live_chat_sign_in">Sohbet için oturum aç</string>
+    <string name="live_chat_off">Bu yayında sohbet kapalı</string>
+    <string name="live_chat_waiting">Mesaj bekleniyor…</string>
+    <string name="live_chat_failed">Sohbet yüklenemedi</string>
+    <string name="live_chat_send">Gönder</string>
+    <string name="live_chat_send_failed">Mesajın gönderilemedi</string>
+    <string name="live_chat_cant_send">Bu sohbete yalnızca bazı kişiler yazabilir</string>
+    <string name="live_chat_close">Sohbeti kapat</string>
+    <string name="live_chat_show">Sohbeti göster</string>
+    <string name="live_chat_hide">Sohbeti gizle</string>
+    <string name="live_setting">Canlı yayınlar</string>
+    <string name="live_setting_on">Akışlarda ve aramada, planlananlarla birlikte gösterilir</string>
+    <string name="live_setting_off">Her yerde gizli</string>
+</resources>

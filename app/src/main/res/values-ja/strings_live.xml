@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="other">%1$s 人が視聴中</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="other">%1$s 人が待機中</item>
+    </plurals>
+    <string name="live_badge">ライブ</string>
+    <string name="live_upcoming">公開予定</string>
+    <string name="live_started">%1$sに開始</string>
+    <string name="live_scheduled_for">%1$sに公開予定</string>
+    <string name="live_countdown_days">%1$s日 %2$s</string>
+    <string name="live_starts_in">開始まで</string>
+    <string name="live_starting_soon">まもなく開始</string>
+    <string name="live_notify_me">通知する</string>
+    <string name="live_notify_me_long">開始時に通知する</string>
+    <string name="live_notify_set">リマインダー設定済み</string>
+    <string name="live_notify_note">ログインしていなくても、Skipii が %1$s に通知します。</string>
+    <string name="live_notify_note_unknown">ログインしていなくても、Skipii が開始時に通知します。</string>
+    <string name="live_notify_added">開始時に通知が届きます</string>
+    <string name="live_notify_removed">リマインダーを削除しました</string>
+    <string name="live_notify_allow">リマインダーを受け取るには通知を許可してください</string>
+    <string name="live_go_live">ライブに戻る</string>
+    <string name="live_behind">%1$s 遅れ</string>
+    <string name="live_behind_live">ライブから遅れ</string>
+    <string name="live_now">現在</string>
+    <string name="live_reminder_channel">ライブのリマインダー</string>
+    <string name="live_reminder_channel_description">リマインダーを設定した配信が始まったとき</string>
+    <string name="live_reminder_live">%1$s がライブ配信中</string>
+    <string name="live_reminder_starting">%1$s の配信がまもなく開始</string>
+    <string name="live_chat">ライブチャット</string>
+    <string name="live_chat_replay">チャットのリプレイ</string>
+    <string name="live_chat_top">上位のチャット</string>
+    <string name="live_chat_all">すべて</string>
+    <string name="live_chat_newest">最新へ移動</string>
+    <string name="live_chat_hint">%1$s としてチャット…</string>
+    <string name="live_chat_hint_plain">メッセージを入力…</string>
+    <string name="live_chat_sign_in">チャットするにはログイン</string>
+    <string name="live_chat_off">この配信ではチャットがオフです</string>
+    <string name="live_chat_waiting">メッセージを待っています…</string>
+    <string name="live_chat_failed">チャットを読み込めませんでした</string>
+    <string name="live_chat_send">送信</string>
+    <string name="live_chat_send_failed">メッセージを送信できませんでした</string>
+    <string name="live_chat_cant_send">このチャットに書き込めるのは一部の人だけです</string>
+    <string name="live_chat_close">チャットを閉じる</string>
+    <string name="live_chat_show">チャットを表示</string>
+    <string name="live_chat_hide">チャットを非表示</string>
+    <string name="live_setting">ライブ配信</string>
+    <string name="live_setting_on">フィードと検索に表示（予定の配信も含む）</string>
+    <string name="live_setting_off">どこにも表示しない</string>
+</resources>

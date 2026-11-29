@@ -16,6 +16,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -67,6 +68,60 @@ class PlayerState(private val scope: CoroutineScope) {
     /** The player's playback speed (see [PlaybackSpeed]). */
     var speed by mutableFloatStateOf(1f)
         private set
+
+    // ── Live (Live.kt) ──
+    /**
+     * The open video is on air: [durationMs] is its rewind window, [positionMs] a spot in it. The details decide once
+     * they're in (Neon: a stale LIVE card for a stream that has since ended stayed "live" for good); the card until then.
+     */
+    val isLive: Boolean get() = details?.live ?: (current?.live == true)
+    /** How far behind the live edge the player is ([liveBehindMs] of the player); 0 when not live. */
+    var liveBehindMs by mutableLongStateOf(0L)
+        private set
+    /** At (or within [LiveBehindMs] of) the live edge: +step is dimmed, no Go live. */
+    val atLiveEdge: Boolean get() = liveBehindMs < LiveBehindMs
+    /** When [positionMs] (or another spot) went out, epoch ms; 0 if unknown. */
+    fun liveAiredAt(positionMs: Long): Long = controller?.takeIf { !engineOnOther(it) }?.liveAiredAtMs(positionMs) ?: 0L
+
+    /** Back to the live edge, playing ([play] false: a scrub that landed there keeps play / pause as it was). */
+    fun goLive(play: Boolean = true) {
+        val player = controller ?: return
+        if (engineOnOther(player)) return
+        AppLog.i(TAG, "live: back to the edge from ${liveBehindMs / 1000}s behind")
+        player.seekToDefaultPosition()
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        if (play) player.play()
+        syncFromPlayer()
+    }
+
+    /**
+     * What a live stream's bar and scrubber span: from the window's start to the live edge (not the window's end,
+     * which lies the target offset past it — Neon: on a ~35 s window that put the edge at the bar's middle).
+     */
+    val seekSpanMs: Long get() = if (isLive) liveEdgeMs.coerceIn(1L, durationMs.coerceAtLeast(1L)) else durationMs
+
+    /**
+     * Where the live edge is in the window (the player's default position), read straight from the window (Neon:
+     * position + behind broke once a pause outlasted a short window and the position pinned at 0).
+     */
+    var liveEdgeMs by mutableLongStateOf(0L)
+        private set
+
+    /**
+     * Where the bars draw "now": a live stream at the live edge is drawn AT it (a few seconds behind is a quarter of a
+     * short ~35 s window, and the line read as far behind while +step was dimmed and the dot red).
+     */
+    val shownPositionMs: Long get() = if (isLive && atLiveEdge) seekSpanMs else positionMs
+
+    /** A scheduled stream or premiere waiting to begin: the page counts down ([waitForStart]). */
+    var upcoming by mutableStateOf<Upcoming?>(null)
+        private set
+
+    /** Fullscreen shows the chat over the picture's right edge (the overlay's chat tile). */
+    var fullscreenChat by mutableStateOf(false)
+
+    /** The live chat (or its replay) of the open video, if it has one (LiveChat.kt). */
+    val liveChat = LiveChatState(scope) { controller?.currentPosition ?: positionMs }
 
     init {
         // The service's stream recovery has no player event for its outcome: follow its state.
@@ -165,6 +220,7 @@ class PlayerState(private val scope: CoroutineScope) {
             if (d != null && d.item.id == id && d.chapters.isEmpty()) details = d.copy(chapters = chapters)
         }
         onSortFailed = { actionMessage = it }
+        onLiveChat = { id, chat, watching -> liveChat.use(id, chat, watching) }
     }
 
     /** The open video's captions (Captions.kt). */
@@ -200,7 +256,8 @@ class PlayerState(private val scope: CoroutineScope) {
         get() = upNextCountdown(
             positionMs = positionMs,
             durationMs = durationMs,
-            hasNext = queue.isNotEmpty(),
+            // A live stream has no end to count down to (its window's end is the live edge).
+            hasNext = queue.isNotEmpty() && !isLive,
             isPlaying = isPlaying,
             cancelled = upNextCancelledFor != null && upNextCancelledFor == current?.id,
         )
@@ -227,6 +284,8 @@ class PlayerState(private val scope: CoroutineScope) {
      * to it, e.g. the queue advanced).
      */
     private var openedAt = 0L
+    /** A scheduled stream waitForStart just opened because YouTube's player said it had begun. */
+    private var startedOpen: String? = null
 
     private fun show(item: VideoItem, startPlayback: Boolean) {
         openedAt = android.os.SystemClock.elapsedRealtime()
@@ -249,6 +308,9 @@ class PlayerState(private val scope: CoroutineScope) {
         upNextCancelledFor = null
         UpNextHold.setHold(false)
         current = item
+        upcoming = null
+        liveBehindMs = 0L
+        liveChat.clearFor(item.id)
         details = null
         error = null
         botCheck = false
@@ -264,11 +326,16 @@ class PlayerState(private val scope: CoroutineScope) {
         accountState = null
         loadAccountState(item.id)
         loadJob?.cancel()
+        // Hasn't begun: nothing to extract yet (YouTube answers LIVE_STREAM_OFFLINE); count down to it instead.
+        if (item.upcoming) { waitForStart(item); return }
         loadJob = scope.launch {
             runCatching { YouTube.details(item.id) }
                 .onSuccess { d ->
                     AppLog.i("SkipiiTime", "details +${android.os.SystemClock.elapsedRealtime() - openedAt}ms")
                     details = d
+                    startedOpen = null
+                    // The card's live / scheduled marks give way to what the details say.
+                    if (current?.id == d.item.id && (current?.live != d.live || current?.upcoming == true)) current = current?.copy(live = d.live, upcoming = false, startsAt = 0)
                     // The player takes the video's shape before its first frame arrives.
                     if (!aspectFromFrames) d.aspect?.let { videoAspect = it }
                     // Comments wait for the stream data: their request duplicates the video
@@ -285,12 +352,68 @@ class PlayerState(private val scope: CoroutineScope) {
                     // Cancelled by the next open (a bot-check wait can last ~40 s): this
                     // video's outcome no longer matters, and the new load owns the state.
                     if (it is CancellationException) throw it
+                    // A link to a stream that hasn't begun (opened from a description, a notification, another app).
+                    if (LiveSchedule.isOffline(it)) {
+                        AppLog.i(TAG, "${item.id} hasn't begun; counting down to it")
+                        // From waitForStart's "it has begun" (opened with startsAt cleared): ask again in 15 s, not at once.
+                        waitForStart(item.copy(upcoming = true, live = false), firstDelayMs = if (startedOpen == item.id) 15_000L else 0L)
+                        return@launch
+                    }
                     AppLog.w(TAG, "details failed for ${item.id}", it)
                     fail(it)
                     // Comments wait for details; without this their spinner never stopped.
                     comments.load(item.id)
                 }
             loading = false
+        }
+    }
+
+    /**
+     * [item] hasn't begun: the page shows its countdown (Live.kt). YouTube's `player` is asked for its start time now,
+     * then again a minute before it and every 15 s from then on; once it has begun it opens as usual and plays.
+     */
+    private fun waitForStart(item: VideoItem, firstDelayMs: Long = 0L) {
+        current = item
+        upcoming = Upcoming(item.id, item.startsAt)
+        loading = false
+        loadJob = scope.launch {
+            // Back from an open that found it not begun after all (YouTube's player said it had): wait before asking
+            // again, or the two would bounce off each other with no pause (Neon).
+            if (firstDelayMs > 0) delay(firstDelayMs)
+            while (isActive && current?.id == item.id) {
+                val status = try { LiveSchedule.status(item.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    AppLog.w(TAG, "live: couldn't ask about ${item.id} (${e.javaClass.simpleName})")
+                    null
+                }
+                if (current?.id != item.id) return@launch
+                when (status) {
+                    is LiveStatus.Scheduled -> {
+                        if (status.startsAt > 0) upcoming = Upcoming(item.id, status.startsAt)
+                        // Opened from a bare id: the answer fills in the page.
+                        if (current?.title.isNullOrBlank() && status.title.isNotBlank()) current = item.copy(
+                            title = status.title, channel = status.channel,
+                            channelUrl = item.channelUrl ?: status.channelId?.let { "https://www.youtube.com/channel/$it" },
+                            thumbnail = item.thumbnail ?: "https://i.ytimg.com/vi/${item.id}/hqdefault.jpg",
+                        ).also { known[it.id] = it }
+                    }
+                    LiveStatus.Started -> {
+                        AppLog.i(TAG, "live: ${item.id} has begun; opening it")
+                        StreamCache.invalidate(item.id)
+                        startedOpen = item.id
+                        // Its details decide whether it's live or already a video ([isLive]).
+                        show((current ?: item).copy(upcoming = false, startsAt = 0), startPlayback = true)
+                        return@launch
+                    }
+                    LiveStatus.Gone -> {
+                        upcoming = null
+                        error = str(R.string.player_error_unavailable)
+                        return@launch
+                    }
+                    null -> Unit
+                }
+                val until = (upcoming?.startsAt ?: 0L) * 1000 - System.currentTimeMillis()
+                delay(if (until > 2 * 60_000L) (until - 60_000L).coerceAtMost(10 * 60_000L) else 15_000L)
+            }
         }
     }
 
@@ -320,7 +443,8 @@ class PlayerState(private val scope: CoroutineScope) {
         // Pick up where this video was left off (ResumeStore; written by the service).
         val linked = startAt?.takeIf { it.first == item.id }?.second
         startAt = null
-        replaceCurrent(player, item, positionMs = linked ?: ResumeStore.startPosition(item.id))
+        // A live stream opens at the live edge (its default position).
+        replaceCurrent(player, item, positionMs = linked ?: if (item.live) C.TIME_UNSET else ResumeStore.startPosition(item.id))
         pendingList?.takeIf { it.first == item.id }?.let { (_, rest) ->
             pendingList = null
             clearQueue()
@@ -393,6 +517,8 @@ class PlayerState(private val scope: CoroutineScope) {
 
     /** Plays right after the current video. Nothing playing: starts it in the mini-player. */
     fun playNext(item: VideoItem) {
+        // A scheduled stream has nothing to play yet: its card offers Notify me instead (Live.kt).
+        if (item.upcoming) return
         val player = controller ?: return
         known[item.id] = item
         if (current == null || player.mediaItemCount == 0) { open(item, expand = false); return }
@@ -410,6 +536,8 @@ class PlayerState(private val scope: CoroutineScope) {
     }
 
     fun addToQueue(item: VideoItem) {
+        // A scheduled stream has nothing to play yet: its card offers Notify me instead (Live.kt).
+        if (item.upcoming) return
         val player = controller ?: return
         known[item.id] = item
         if (current == null || player.mediaItemCount == 0) { open(item, expand = false); return }
@@ -662,9 +790,14 @@ class PlayerState(private val scope: CoroutineScope) {
         QualityPreference.set(height)
         val player = controller ?: return
         val item = details?.item ?: current ?: return
-        val position = player.currentPosition
+        // Live: back at the edge, or the same moment of the stream (the rebuilt window is a new one).
+        val live = isLive
+        val aired = if (live && !atLiveEdge) liveAiredAt(player.currentPosition) else 0L
+        val position = if (live) C.TIME_UNSET else player.currentPosition
         val playWhenReady = player.playWhenReady
+        val stale = player.windowUidAt(player.currentMediaItemIndex)
         replaceCurrent(player, item, position)
+        if (live && aired > 0L) player.reopenLiveAt(player.currentMediaItemIndex, aired, item.id, stale)
         player.playWhenReady = playWhenReady
         val info = StreamCache.get(item.id) ?: return
         details = details?.copy(quality = StreamSelection.pick(info, item.id).playedHeight?.let { "${it}p" })
@@ -794,6 +927,8 @@ class PlayerState(private val scope: CoroutineScope) {
     fun seekBy(deltaMs: Long): Long {
         val player = controller ?: return 0L
         val from = player.currentPosition
+        // Live: forward past the edge is the edge.
+        if (isLive && deltaMs > 0 && liveBehindMs <= deltaMs + 2_000L) { goLive(); return positionMs - from }
         seekTo(from + deltaMs)
         return positionMs - from
     }
@@ -801,6 +936,9 @@ class PlayerState(private val scope: CoroutineScope) {
     fun seekTo(ms: Long) {
         val player = controller ?: return
         if (engineOnOther(player)) return
+        // Live: a seek forward to (or past) the edge is Go live: the player's own default position, not the window's very
+        // end. Never a seek back (Neon: −5 s at the edge came out as Go live), and play / pause stays as it was.
+        if (isLive && ms > positionMs && liveEdgeMs > 0 && ms >= liveEdgeMs - LiveBehindMs / 2) { goLive(play = false); return }
         val max = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val to = ms.coerceIn(0L, max)
         // A restored, not-yet-prepared item isn't known to be seekable, so Media3 drops a plain
@@ -861,6 +999,8 @@ class PlayerState(private val scope: CoroutineScope) {
     fun startFastHold(): Boolean {
         val player = controller ?: return false
         if (holdingFast || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) return false
+        // At the live edge there's nothing ahead to play at 2× (the service would drop it back to 1× at once).
+        if (isLive && atLiveEdge) return false
         heldFrom = HeldSpeed(current?.id, player.playbackParameters.speed, player.playWhenReady)
         player.setPlaybackSpeed(PlaybackSpeed.HOLD)
         if (!player.playWhenReady) player.play()
@@ -940,6 +1080,9 @@ class PlayerState(private val scope: CoroutineScope) {
         sheet = null
         current = null
         details = null
+        upcoming = null
+        liveBehindMs = 0L
+        liveChat.clearFor(null)
         captions.clear()
         error = null
         botCheck = false
@@ -969,14 +1112,16 @@ class PlayerState(private val scope: CoroutineScope) {
             channelUrl = null,
             thumbnail = meta.artworkUri?.toString(),
             avatar = null,
-            durationSec = player.duration.takeIf { it > 0 }?.div(1000) ?: 0L,
+            durationSec = if (player.isCurrentMediaItemLive) 0L else player.duration.takeIf { it > 0 }?.div(1000) ?: 0L,
             views = -1,
             uploaded = null,
+            live = player.isCurrentMediaItemLive,
         )
         current = item
         // The rest of what show() loads: a window rebuilt by a fold reopens this video's page,
-        // which had no comments or like state before.
+        // which had no comments or like state before (or live chat: Neon).
         comments.clearFor(item.id)
+        liveChat.clearFor(item.id)
         loadAccountState(item.id)
         loadJob = scope.launch {
             runCatching { YouTube.details(item.id) }.onSuccess { details = it; current = it.item; captions.useTracks(it.captions, it.item.id) }
@@ -998,7 +1143,8 @@ class PlayerState(private val scope: CoroutineScope) {
             ).also { item -> known[item.id] = item }
         }
         AppLog.i(TAG, "restoring ${items.first().id} + ${items.size - 1} queued")
-        player.setMediaItems(items.map(::mediaItemFor), 0, ResumeStore.startPosition(items.first().id))
+        // A video with no spot kept (a live stream keeps none) starts at its default position: a live stream's edge.
+        player.setMediaItems(items.map(::mediaItemFor), 0, ResumeStore.startPositionOrUnset(items.first().id))
         show(items.first(), startPlayback = false)
     }
 
@@ -1020,6 +1166,8 @@ class PlayerState(private val scope: CoroutineScope) {
             positionMs = 0L
             bufferedMs = 0L
             durationMs = (current?.durationSec ?: 0L) * 1000L
+            liveBehindMs = 0L
+            liveEdgeMs = 0L
             return
         }
         isPlaying = player.isPlaying
@@ -1031,6 +1179,8 @@ class PlayerState(private val scope: CoroutineScope) {
         bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
         durationMs = player.duration.takeIf { it > 0 } ?: ((current?.durationSec ?: 0L) * 1000L)
         speed = player.playbackParameters.speed
+        liveBehindMs = player.liveBehindMs()
+        liveEdgeMs = player.liveEdgeMs()
     }
 
     internal val listener = object : Player.Listener {
@@ -1134,20 +1284,25 @@ fun rememberPlayerState(): PlayerState {
             state.controller = null
         }
     }
-    // Position isn't evented; poll it only while something is actually playing.
-    LaunchedEffect(state.isPlaying) {
-        while (isActive && state.isPlaying) {
+    // Position isn't evented; poll it only while something is actually playing. A live stream paused still falls
+    // behind the edge, once a second.
+    LaunchedEffect(state.isPlaying, state.isLive) {
+        while (isActive && (state.isPlaying || state.isLive)) {
             state.syncFromPlayer()
-            delay(if (state.upNextCountdown != null) 80 else 250)
+            delay(if (state.upNextCountdown != null) 80 else if (state.isPlaying) 250 else 1_000)
         }
     }
     return state
 }
 
-enum class PlayerSheet { Quality, Speed, Audio, Comments, Queue, Captions, Transcript }
+enum class PlayerSheet { Quality, Speed, Audio, Comments, Queue, Captions, Transcript, Chat }
 
-/** Comments and the transcript open as a panel inside the player (PlayerScreen), not a sheet. */
-val PlayerSheet?.isPanel: Boolean get() = this == PlayerSheet.Comments || this == PlayerSheet.Transcript
+/** Comments, the transcript and the live chat open as a panel inside the player (PlayerScreen), not a sheet. */
+val PlayerSheet?.isPanel: Boolean get() = this == PlayerSheet.Comments || this == PlayerSheet.Transcript || this == PlayerSheet.Chat
+
+/** A scheduled stream waiting to begin at [startsAt] (epoch seconds, 0 = not known yet). */
+@androidx.compose.runtime.Immutable
+data class Upcoming(val id: String, val startsAt: Long)
 
 /** A network that just came up gets this long before a failed video is tried again on it. */
 private const val NetworkSettleMs = 1_500L

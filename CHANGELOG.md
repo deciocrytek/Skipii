@@ -10,6 +10,13 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+### New
+- **Live streams.** Live streams now show up in Home, Subscriptions, search and channels with a red **LIVE** badge and how many are watching, and they play. Pause or go back up to an hour or so (as far as the stream allows) and you're told how far behind you are; **Go live** jumps back to now. +10 rests dimmed while you're at live. Home's **Live** chip is back.
+- **Live chat.** A stream's chat ticks in under the video; tap it for the full chat, with **Top chat** or **All**. Signed in, you can write in it. In fullscreen, the chat button lays the chat over the right edge of the video. Past streams replay their chat in step with the video.
+- **Scheduled streams and premieres.** They show when they start, with a **Notify me** button right on the card. Opening one shows a countdown; Skipii sends you a notification when it begins (signed in or not), and the page starts playing by itself if it's open.
+- **Settings › Playback › Live streams** turns all of this off, if you'd rather never see live streams.
+- **Skipii in Polish.** Pick **Polski** in **Settings › Language**, or it's used by itself when your phone is set to Polish.
+
 ## 0.6.7
 
 ### New

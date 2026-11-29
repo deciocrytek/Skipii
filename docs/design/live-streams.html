@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Live streams</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..900&display=swap">
+<style>
+/* Live streams in Skipii: five phone-sized screens drawn in Skipii's YouTube theme (tokens from skipii-2.html). */
+:root{
+  --font:'Google Sans Flex','Google Sans','Roboto Flex',Roboto,system-ui,sans-serif;
+  --primary:#E6002E;--on-primary:#fff;--pc:#FFE3E8;--on-pc:#5C0012;
+  --surface:#FFFFFF;--on:#0F0F0F;--on-var:#606060;
+  --sv:#EDEDED;--scl:#F7F7F7;--sc:#F0F0F0;--sch:#E6E6E6;--tile:#FBFBFB;
+  --page:#EAE8E8;--chrome:#FFFFFF;--ink:#171515;--ink2:#5E5959;
+  --live:#E6002E;
+  --shadow:0 14px 34px rgba(40,10,15,.16),0 2px 6px rgba(40,10,15,.08);
+  --bar-shadow:0 8px 18px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.08);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --primary:#FF8A9C;--on-primary:#5C0012;--pc:#7A0019;--on-pc:#FFE3E8;
+  --surface:#0F0F0F;--on:#F1F1F1;--on-var:#AAAAAA;
+  --sv:#262626;--scl:#181818;--sc:#202020;--sch:#2C2C2C;--tile:#353535;
+  --page:#060505;--chrome:#151414;--ink:#EEEAEA;--ink2:#A8A2A2;--live:#FF4D6A;
+  --shadow:0 16px 36px rgba(0,0,0,.7);--bar-shadow:0 8px 18px rgba(0,0,0,.6);color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --primary:#FF8A9C;--on-primary:#5C0012;--pc:#7A0019;--on-pc:#FFE3E8;
+  --surface:#0F0F0F;--on:#F1F1F1;--on-var:#AAAAAA;
+  --sv:#262626;--scl:#181818;--sc:#202020;--sch:#2C2C2C;--tile:#353535;
+  --page:#060505;--chrome:#151414;--ink:#EEEAEA;--ink2:#A8A2A2;--live:#FF4D6A;
+  --shadow:0 16px 36px rgba(0,0,0,.7);--bar-shadow:0 8px 18px rgba(0,0,0,.6);color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{font-family:var(--font);background:var(--page);color:var(--ink);margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:36px 72px;line-height:1.45}
+svg{display:block;fill:currentColor}
+.wrap{max-width:1300px;margin:0 auto}
+.eyebrow{font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--primary)}
+h1{font-size:clamp(34px,6vw,52px);font-weight:880;letter-spacing:-1.8px;line-height:1;margin:10px 0 12px;text-wrap:balance}
+.lede{font-size:17px;font-weight:550;color:var(--ink2);max-width:760px;margin:0 0 14px}
+.lede b{color:var(--ink)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:22px 0 44px}
+.fact{background:var(--chrome);border-radius:24px;padding:16px 18px;min-width:0}
+.fact h3{margin:0 0 6px;font-size:12px;font-weight:850;letter-spacing:1.2px;text-transform:uppercase;color:var(--ink2)}
+.fact p{margin:0;font-size:14px;font-weight:550;color:var(--ink2)}
+.fact p b{color:var(--ink)}
+.who{display:inline-block;font-size:10.5px;font-weight:850;letter-spacing:.6px;text-transform:uppercase;padding:1px 7px;border-radius:7px;background:var(--sc);color:var(--ink);margin-right:4px;vertical-align:1px}
+.who.ok{background:var(--pc);color:var(--on-pc)}
+
+.shots{display:flex;flex-wrap:wrap;gap:34px 28px;align-items:flex-start}
+.shot{display:flex;flex-direction:column;gap:10px;width:300px;max-width:100%;min-width:0}
+.shot.wide{width:628px;max-width:100%}
+.land .pic::after{display:none}
+.cap b{display:block;font-size:14.5px;font-weight:800}
+.cap b i{font-style:normal;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:8px;background:var(--primary);color:var(--on-primary);font-size:12px;margin-right:6px;vertical-align:1px}
+.cap span{display:block;font-size:12.5px;font-weight:550;color:var(--ink2);margin-top:3px}
+
+/* phone */
+.phone{width:300px;height:640px;border-radius:38px;background:var(--surface);color:var(--on);position:relative;overflow:hidden;box-shadow:var(--shadow);flex:none;isolation:isolate;font-size:13px;line-height:1.3}
+.sb{position:absolute;top:0;left:0;right:0;height:30px;display:flex;justify-content:space-between;align-items:center;padding:2px 24px 0;font-size:11.5px;font-weight:750;z-index:40}
+.sb.blk{background:#000;color:#fff}
+.sb .bt{width:21px;height:12px;border-radius:4px;background:currentColor;opacity:.9}
+.gest{position:absolute;bottom:6px;left:50%;width:96px;height:4px;margin-left:-48px;border-radius:2px;background:var(--on);opacity:.45;z-index:60}
+.scr{position:absolute;top:30px;left:0;right:0;bottom:0;overflow:hidden}
+.hd{display:flex;align-items:center;gap:9px;padding:8px 12px 8px 14px}
+.hd h3{margin:0;flex:1;font-size:23px;font-weight:880;letter-spacing:-.8px}
+.circ{width:36px;height:36px;border-radius:50%;background:var(--sc);display:grid;place-items:center;flex:none}
+.circ svg{width:20px;height:20px}
+.me{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#ffb36b,#e2456b);flex:none}
+.uchips{display:flex;gap:16px;padding:2px 16px 10px;font-size:13px;font-weight:650;color:var(--on-var);white-space:nowrap;overflow:hidden}
+.uchips span{position:relative;padding-bottom:6px}
+.uchips span.on{color:var(--primary);font-weight:850}
+.uchips span.on::after{content:"";position:absolute;left:20%;right:20%;bottom:0;height:4px;border-radius:2px;background:var(--primary)}
+
+.th{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#333}
+.g1{background:radial-gradient(18% 30% at 70% 52%,#f1d9bd 0 40%,transparent 42%),linear-gradient(90deg,#0d2a52 0 55%,#123a6e 55%),#0d2a52}
+.g1::after{content:"";position:absolute;left:0;right:0;bottom:12%;height:14%;background:linear-gradient(90deg,#c8102e 0 30%,#fff 30% 31%,#1a1a1a 31%)}
+.g2{background:radial-gradient(50% 30% at 50% 78%,#5c8a3a,transparent 70%),linear-gradient(180deg,#ffcf8a,#f08a5d 55%,#5c3a5e)}
+.g3{background:radial-gradient(35% 50% at 65% 50%,#f2f2f2 0 25%,transparent 27%),linear-gradient(135deg,#3b3b48,#15151c)}
+.g4{background:radial-gradient(30% 45% at 30% 55%,#9fd3ff 0 40%,transparent 42%),linear-gradient(140deg,#264d73,#0e1b2b)}
+.du{position:absolute;right:7px;bottom:7px;background:rgba(0,0,0,.66);color:#fff;border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800}
+.livebadge{position:absolute;right:7px;bottom:7px;display:flex;align-items:center;gap:4px;background:var(--live);color:#fff;border-radius:6px;padding:1px 6px 1px 5px;font-size:10px;font-weight:880;letter-spacing:.4px}
+.livebadge::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff}
+.upbadge{position:absolute;right:7px;bottom:7px;display:flex;align-items:center;gap:4px;background:rgba(0,0,0,.72);color:#fff;border-radius:6px;padding:1px 6px 1px 4px;font-size:10px;font-weight:800}
+.upbadge svg{width:11px;height:11px}
+.vc{margin:0 6px 8px;border-radius:22px;background:var(--scl);padding:5px}
+.vc .mt{display:flex;gap:9px;padding:8px 6px 5px}
+.av{width:28px;height:28px;border-radius:50%;flex:none}
+.a1{background:linear-gradient(135deg,#f7b267,#c8553d)}.a2{background:linear-gradient(135deg,#7ec8e3,#1b4965)}.a3{background:linear-gradient(135deg,#b8e994,#38ada9)}.a4{background:linear-gradient(135deg,#d6a2e8,#82589f)}
+.vt{font-size:13.5px;font-weight:720;line-height:1.25}
+.vm{font-size:11px;font-weight:600;color:var(--on-var);margin-top:3px}
+.vm b{color:var(--live);font-weight:800}
+.notify{flex:none;align-self:center;height:30px;padding:0 10px 0 8px;border-radius:15px;background:var(--pc);color:var(--on-pc);display:flex;align-items:center;gap:4px;font-size:11px;font-weight:800}
+.notify svg{width:15px;height:15px}
+
+/* tab bar */
+.nav{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:276px;height:62px;border-radius:31px;background:var(--sv);display:flex;align-items:center;gap:2px;padding:6px;box-shadow:var(--bar-shadow);z-index:35}
+.nav div{flex:1;height:50px;border-radius:25px;display:grid;place-items:center;color:var(--on-var)}
+.nav div svg{width:22px;height:22px}
+.nav div.on{flex:2.6;background:var(--primary);color:var(--on-primary);display:flex;justify-content:center;gap:6px;font-size:12.5px;font-weight:800}
+.vig{position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--surface) 76%,transparent));z-index:30;pointer-events:none}
+
+/* player */
+.vid{position:relative;aspect-ratio:16/9;width:100%;overflow:hidden}
+.vid .lp{position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:5px;background:var(--live);color:#fff;border-radius:7px;padding:2px 7px 2px 6px;font-size:10.5px;font-weight:880;letter-spacing:.5px}
+.vid .lp::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff}
+.vid .lp.behind{background:rgba(0,0,0,.66)}
+.vid .lp.behind::before{background:#bbb}
+.vid .lp.go{background:rgba(0,0,0,.66);padding-right:4px}
+.vid .lp.go::before{background:#bbb}
+.vid .lp.go b{margin-left:3px;background:var(--live);border-radius:5px;padding:1px 6px;font-weight:880}
+.det{padding:12px 14px}
+.ttl{font-size:16px;font-weight:820;letter-spacing:-.3px;line-height:1.22}
+.sub2{font-size:11.5px;color:var(--on-var);font-weight:600;margin-top:5px}
+.sub2 b{color:var(--live);font-weight:800}
+.chan{display:flex;align-items:center;gap:9px;margin-top:11px}
+.chan b{flex:1;font-size:13px}
+.chan b small{display:block;font-size:10.5px;color:var(--on-var);font-weight:600}
+.subd{height:32px;padding:0 12px;border-radius:16px;background:var(--sc);font-size:12px;font-weight:750;display:flex;align-items:center}
+.acts{display:flex;gap:5px;margin-top:11px;overflow:hidden}
+.act{height:36px;padding:0 11px;border-radius:14px;background:var(--sv);display:flex;align-items:center;gap:6px;font-size:12px;font-weight:750;white-space:nowrap;flex:none}
+.act svg{width:17px;height:17px}
+.chatcard{margin:11px 0 0;background:var(--scl);border-radius:18px;padding:11px 13px}
+.chatcard .h{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800}
+.chatcard .h .dot{width:7px;height:7px;border-radius:50%;background:var(--live)}
+.chatcard .h span{margin-left:auto;color:var(--on-var);font-weight:650;font-size:11px}
+.msg{display:flex;gap:7px;align-items:flex-start;margin-top:8px;font-size:11.5px;line-height:1.3}
+.msg .av{width:20px;height:20px}
+.msg b{font-weight:780;color:var(--on-var);margin-right:4px}
+
+/* player bar */
+.pb{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:276px;height:72px;border-radius:36px;background:var(--sv);display:flex;align-items:center;justify-content:space-between;padding:0 8px 6px;box-shadow:var(--bar-shadow);z-index:35}
+.pbi{display:grid;place-items:center;flex:none;position:relative}
+.pbi.side{width:36px;height:36px;border-radius:50%;background:var(--tile)}
+.pbi.side svg{width:18px;height:18px}
+.pbi.sk{width:44px;height:44px}
+.pbi.sk svg{width:25px;height:25px}
+.pbi.sk.fw svg{transform:scaleX(-1)}
+.pbi.sk i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:7px;font-weight:880;padding-top:2px}
+.pbi.sk.dim{opacity:.32}
+.pbi.pp{width:88px;height:46px;border-radius:23px;background:var(--primary);color:var(--on-primary)}
+.pbi.pp svg{width:25px;height:25px}
+.pb .line{position:absolute;left:38px;right:38px;bottom:8px;height:2.5px;border-radius:2px;background:color-mix(in srgb,var(--primary) 28%,var(--sv))}
+.pb .line b{position:absolute;left:0;top:0;bottom:0;background:var(--primary);border-radius:2px}
+.pb .line .edge{position:absolute;right:-9px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--live)}
+.pb .line .edge.off{background:var(--on-var);opacity:.6}
+.golive{position:absolute;left:50%;transform:translateX(-50%);bottom:102px;display:flex;align-items:center;gap:7px;height:34px;padding:0 6px 0 12px;border-radius:17px;background:var(--sv);box-shadow:var(--bar-shadow);font-size:11.5px;font-weight:700;color:var(--on-var);white-space:nowrap;z-index:36}
+.golive b{display:flex;align-items:center;gap:4px;height:24px;padding:0 10px 0 8px;border-radius:12px;background:var(--primary);color:var(--on-primary);font-weight:850}
+.golive b svg{width:14px;height:14px}
+
+/* chat panel under the video */
+.panel{position:absolute;left:0;right:0;bottom:0;background:var(--scl);border-radius:26px 26px 0 0;z-index:20;display:flex;flex-direction:column}
+.panel .handle{width:32px;height:4px;border-radius:2px;background:var(--on-var);opacity:.4;margin:8px auto 6px;flex:none}
+.panel .ph{display:flex;align-items:center;gap:8px;padding:2px 14px 8px;flex:none}
+.panel .ph h4{margin:0;font-size:17px;font-weight:850;letter-spacing:-.3px;flex:1}
+.seg{display:flex;background:var(--sch);border-radius:15px;padding:3px;gap:2px}
+.seg span{height:24px;padding:0 9px;border-radius:12px;display:grid;place-items:center;font-size:11px;font-weight:780;color:var(--on-var)}
+.seg span.on{background:var(--primary);color:var(--on-primary)}
+.feed{flex:1;overflow:hidden;padding:0 14px;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;-webkit-mask-image:linear-gradient(180deg,transparent,#000 22%);mask-image:linear-gradient(180deg,transparent,#000 22%)}
+.feed .msg{margin:0;font-size:12px}
+.feed .msg .av{width:22px;height:22px}
+.feed .mod b{color:#2f7fd8}
+.newest{align-self:center;margin:6px 0 0;height:28px;padding:0 12px;border-radius:14px;background:var(--pc);color:var(--on-pc);font-size:11px;font-weight:800;display:flex;align-items:center;gap:4px;flex:none}
+.newest svg{width:14px;height:14px}
+.composer{margin:8px 10px 0;height:44px;border-radius:22px;background:var(--sch);display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;font-size:12.5px;font-weight:600;color:var(--on-var);flex:none}
+.composer span{flex:1}
+.composer i{width:34px;height:34px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center}
+.composer i svg{width:16px;height:16px}
+
+/* upcoming page */
+.count{position:absolute;inset:0;background:rgba(0,0,0,.52);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;gap:3px}
+.count small{font-size:11px;font-weight:750;opacity:.85;letter-spacing:.5px;text-transform:uppercase}
+.count b{font-size:30px;font-weight:880;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.remind{margin-top:12px;height:48px;border-radius:24px;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:820}
+.remind svg{width:20px;height:20px}
+.remnote{font-size:11px;color:var(--on-var);font-weight:600;text-align:center;margin-top:7px}
+.setrow{margin-top:14px;background:var(--sc);border-radius:20px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.setrow .tx{flex:1}
+.setrow .tx b{display:block;font-size:13px;font-weight:750}
+.setrow .tx span{display:block;font-size:11px;color:var(--on-var);font-weight:550;margin-top:2px}
+.sw{width:42px;height:26px;border-radius:13px;background:var(--primary);position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--on-primary)}
+
+/* fullscreen */
+.hscroll{overflow-x:auto;max-width:100%;padding:4px 4px 14px;margin:-4px -4px -14px}
+.land{width:620px;height:290px;border-radius:30px;background:#000;position:relative;overflow:hidden;box-shadow:var(--shadow);color:#fff;flex:none;font-size:13px;line-height:1.3}
+.land .pic{position:absolute;inset:0}
+.land .shade{position:absolute;inset:0;background:rgba(0,0,0,.42)}
+.otile{position:absolute;width:40px;height:40px;border-radius:14px;background:rgba(48,48,48,.92);display:grid;place-items:center}
+.otile svg{width:20px;height:20px}
+.oplay{position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center}
+.oplay svg{width:32px;height:32px}
+.oseek{position:absolute;top:50%;width:52px;height:52px;margin-top:-26px;border-radius:18px;background:rgba(48,48,48,.92);display:grid;place-items:center}
+.oseek svg{width:26px;height:26px}
+.oseek i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:7.5px;font-weight:880;padding-top:2px}
+.oseek.fw svg{transform:scaleX(-1)}
+.otitle{position:absolute;left:24px;top:18px;right:200px;font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.otitle small{display:block;font-size:11px;font-weight:650;opacity:.75;margin-top:2px}
+.obottom{position:absolute;left:24px;right:24px;bottom:16px}
+.orow{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.lchip{display:flex;align-items:center;gap:5px;height:28px;padding:0 10px 0 8px;border-radius:14px;background:rgba(48,48,48,.92);font-size:11px;font-weight:850;letter-spacing:.4px}
+.lchip::before{content:"";width:7px;height:7px;border-radius:50%;background:#9a9a9a}
+.lchip.on{background:var(--live)}
+.lchip.on::before{background:#fff}
+.behindt{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.behindt span{opacity:.7;font-weight:650;margin-left:6px}
+.scrub{position:relative;height:3px;border-radius:2px;background:rgba(255,255,255,.32)}
+.scrub b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--primary)}
+.scrub i{position:absolute;top:50%;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:var(--primary)}
+.ends{display:flex;justify-content:space-between;font-size:10px;font-weight:700;opacity:.7;margin-top:6px}
+.tag{position:absolute;bottom:84px;transform:translateX(-50%);background:rgba(20,20,20,.92);border-radius:10px;padding:5px 9px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.chatcol{position:absolute;top:0;right:0;bottom:0;width:190px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.72) 18%);padding:16px 14px 16px 34px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;font-size:11px;line-height:1.3}
+.chatcol .msg{margin:0;font-size:11px}
+.chatcol .msg b{color:rgba(255,255,255,.66)}
+.chatcol .msg .av{width:18px;height:18px}
+
+.notes{margin:44px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.note{background:var(--chrome);border-radius:24px;padding:16px 18px}
+.note h3{margin:0 0 8px;font-size:15px;font-weight:850}
+.note ul{margin:0;padding-left:18px}
+.note li{font-size:13.5px;font-weight:550;color:var(--ink2);margin-top:5px}
+.note li b{color:var(--ink)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.86l10.9-6.9a1 1 0 0 0 0-1.72L9.5 4.24A1 1 0 0 0 8 5.1z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></symbol>
+  <symbol id="i-rw" viewBox="0 0 24 24"><path d="M12 5V1.5L7 6.2l5 4.8V7.2a5.8 5.8 0 1 1-5.8 5.8H4.1A7.9 7.9 0 1 0 12 5z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="18.5" r="2"/></symbol>
+  <symbol id="i-head" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-9 9v6.5A2.5 2.5 0 0 0 5.5 21H8v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h2.5a2.5 2.5 0 0 0 2.5-2.5V12a9 9 0 0 0-9-9z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.6-13h-1.6v6l5.2 3.2.8-1.3-4.4-2.6z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 9.5 16a6.5 6.5 0 0 0 4.2-1.6l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3.2 3 10v10a1 1 0 0 0 1 1h5v-6h6v6h5a1 1 0 0 0 1-1V10z"/></symbol>
+  <symbol id="i-subs" viewBox="0 0 24 24"><path d="M4 6h16v2H4zm2-4h12v2H6zm14 8H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-10 9v-6l5 3z"/></symbol>
+  <symbol id="i-shorts" viewBox="0 0 24 24"><path d="M17.8 9.6 16 8.7l1.6-.9a3.4 3.4 0 0 0-3.2-6L6.9 5.9a3.4 3.4 0 0 0 0 6l1.8.9-1.6.9a3.4 3.4 0 0 0 3.2 6l7.5-4.1a3.4 3.4 0 0 0 0-6zM10 15V9l5 3z"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8 12.5v-9l6 4.5z"/></symbol>
+  <symbol id="i-like" viewBox="0 0 24 24"><path d="M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3a1.5 1.5 0 0 0-.5-1.1L13.2 1 6.6 7.6A2 2 0 0 0 6 9v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.8-1.2l3-7.1a2 2 0 0 0 .2-.7z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2 .8L8.9 12.7a3 3 0 0 0 0-1.4L16 7.2A3 3 0 1 0 15 5v.7L8 9.8a3 3 0 1 0 0 4.4l7.1 4.2-.1.6a3 3 0 1 0 3-3z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></symbol>
+  <symbol id="i-fsx" viewBox="0 0 24 24"><path d="M5 16h3v3h2v-5H5zm3-8H5v2h5V5H8zm6 11h2v-3h3v-2h-5zm2-11V5h-2v5h5V8z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="eyebrow">Skipii · design exploration</div>
+  <h1>Live streams in Skipii</h1>
+  <p class="lede">Today Skipii hides every live stream. A test on 2026-11-26 found that YouTube hands over <b>playable live video with up to 4 hours to rewind</b>, plus <b>live chat</b>, without signing in. These screens show how live could look in Skipii, starting with the cheapest first step.</p>
+  <div class="facts">
+    <div class="fact"><h3>Tested</h3><p><span class="who ok">yes</span><b>Live video + 4 h rewind:</b> pieces from the oldest, middle and newest part of a news stream all loaded.</p></div>
+    <div class="fact"><h3>Tested</h3><p><span class="who ok">yes</span><b>Chat, signed out:</b> names, pictures, messages every ~10 s. Past streams replay chat in step with the video.</p></div>
+    <div class="fact"><h3>Tested</h3><p><span class="who ok">yes</span><b>Scheduled streams</b> carry their start time and "11 waiting"; they can't play early.</p></div>
+    <div class="fact"><h3>Not yet tried</h3><p><span class="who">assumed</span>Playing it inside Skipii itself, typing in chat (needs your account), the bot check on 5G.</p></div>
+  </div>
+
+  <div class="shots">
+    <!-- 1 · feed -->
+    <div class="shot">
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span class="bt"></span></div>
+        <div class="scr">
+          <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div class="me"></div></div>
+          <div class="uchips"><span>All</span><span class="on">Live</span><span>News</span><span>Music</span><span>Gaming</span></div>
+          <div class="vc">
+            <div class="th g1"><span class="livebadge">LIVE</span></div>
+            <div class="mt"><div class="av a2"></div><div><div class="vt">ABC News Live: 24/7 news, context and analysis</div><div class="vm">ABC News · <b>1.4K watching</b></div></div></div>
+          </div>
+          <div class="vc">
+            <div class="th g2"><span class="upbadge"><svg><use href="#i-clock"/></svg>Tomorrow 9:00</span></div>
+            <div class="mt"><div class="av a3"></div><div style="flex:1"><div class="vt">Launch day: Artemis III crew rollout</div><div class="vm">NASA · 11 waiting</div></div><div class="notify"><svg><use href="#i-bell"/></svg>Notify me</div></div>
+          </div>
+          <div class="vc">
+            <div class="th g3"><span class="du">18:42</span></div>
+          </div>
+        </div>
+        <div class="vig"></div>
+        <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+        <div class="gest"></div>
+      </div>
+      <div class="cap"><b><i>1</i>Feeds: LIVE and Upcoming cards</b><span>The duration badge turns into a red LIVE badge and "1.4K watching" replaces views · age. A scheduled stream shows its start time and a Notify me button. Home's Live chip comes back.</span></div>
+    </div>
+
+    <!-- 2 · player at the live edge -->
+    <div class="shot">
+      <div class="phone">
+        <div class="sb blk"><span>9:41</span><span class="bt"></span></div>
+        <div class="scr">
+          <div class="vid th g1" style="border-radius:0"><span class="lp">LIVE</span></div>
+          <div class="det">
+            <div class="ttl">ABC News Live: 24/7 news, context and analysis</div>
+            <div class="sub2"><b>1,425 watching</b> · Started 11 h ago</div>
+            <div class="chan"><div class="av a2" style="width:34px;height:34px"></div><b>ABC News<small>19.2M subscribers</small></b><div class="subd">Subscribed</div></div>
+            <div class="acts"><div class="act"><svg><use href="#i-like"/></svg>12K</div><div class="act"><svg><use href="#i-share"/></svg>Share</div><div class="act"><svg><use href="#i-head"/></svg>Audio only</div></div>
+            <div class="chatcard">
+              <div class="h"><span class="dot"></span>Live chat<span>Top chat</span></div>
+              <div class="msg"><div class="av a4"></div><div><b>@maria.r</b>The storm track looks a lot better than this morning</div></div>
+              <div class="msg"><div class="av a1"></div><div><b>@chazz</b>Happy Thanksgiving from Ohio 🦃</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="vig"></div>
+        <div class="pb">
+          <div class="pbi side"><svg><use href="#i-head"/></svg></div>
+          <div class="pbi sk"><svg><use href="#i-rw"/></svg><i>10</i></div>
+          <div class="pbi pp"><svg><use href="#i-pause"/></svg></div>
+          <div class="pbi sk fw dim"><svg><use href="#i-rw"/></svg><i>10</i></div>
+          <div class="pbi side"><svg><use href="#i-more"/></svg></div>
+          <div class="line"><b style="width:100%"></b><span class="edge"></span></div>
+        </div>
+        <div class="gest"></div>
+      </div>
+      <div class="cap"><b><i>2</i>Watching live</b><span>Same bar as always. The thin line is the rewind window, full and ending in a red dot while you're at live. +10 is dimmed because nothing is ahead yet. The comments card becomes a live chat card with the newest messages coming in.</span></div>
+    </div>
+
+    <!-- 3 · behind live -->
+    <div class="shot">
+      <div class="phone">
+        <div class="sb blk"><span>9:41</span><span class="bt"></span></div>
+        <div class="scr">
+          <div class="vid th g1" style="border-radius:0"><span class="lp behind">LIVE</span></div>
+          <div class="det">
+            <div class="ttl">ABC News Live: 24/7 news, context and analysis</div>
+            <div class="sub2"><b>1,425 watching</b> · Started 11 h ago</div>
+            <div class="chan"><div class="av a2" style="width:34px;height:34px"></div><b>ABC News<small>19.2M subscribers</small></b><div class="subd">Subscribed</div></div>
+            <div class="acts"><div class="act"><svg><use href="#i-like"/></svg>12K</div><div class="act"><svg><use href="#i-share"/></svg>Share</div><div class="act"><svg><use href="#i-head"/></svg>Audio only</div></div>
+            <div class="chatcard">
+              <div class="h"><span class="dot"></span>Live chat<span>Top chat</span></div>
+              <div class="msg"><div class="av a3"></div><div><b>@lena</b>Parade coverage next?</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="vig"></div>
+        <div class="golive">2:14 behind<b><svg><use href="#i-next"/></svg>Go live</b></div>
+        <div class="pb">
+          <div class="pbi side"><svg><use href="#i-head"/></svg></div>
+          <div class="pbi sk"><svg><use href="#i-rw"/></svg><i>10</i></div>
+          <div class="pbi pp"><svg><use href="#i-play"/></svg></div>
+          <div class="pbi sk fw"><svg><use href="#i-rw"/></svg><i>10</i></div>
+          <div class="pbi side"><svg><use href="#i-more"/></svg></div>
+          <div class="line"><b style="width:91%"></b><span class="edge off"></span></div>
+        </div>
+        <div class="gest"></div>
+      </div>
+      <div class="cap"><b><i>3</i>Paused, behind live</b><span>Pausing, −10 or a scrub keeps your spot. "2:14 behind · Go live" sits above the bar (where the chapter ticker goes) and a tap jumps back to live. The dot at the end of the line turns grey and +10 works again.</span></div>
+    </div>
+
+    <!-- 4 · chat panel -->
+    <div class="shot">
+      <div class="phone">
+        <div class="sb blk"><span>9:41</span><span class="bt"></span></div>
+        <div class="scr">
+          <div class="vid th g1" style="border-radius:0"><span class="lp go">2:14 behind<b>Go live</b></span></div>
+          <div class="panel" style="top:169px">
+            <div class="handle"></div>
+            <div class="ph"><h4>Live chat</h4><div class="seg"><span class="on">Top chat</span><span>All</span></div></div>
+            <div class="feed">
+              <div class="msg"><div class="av a1"></div><div><b>@ryan</b>Stay safe out there everyone</div></div>
+              <div class="msg"><div class="av a3"></div><div><b>@kevin_d</b>is this replaying the 7pm segment?</div></div>
+              <div class="msg mod"><div class="av a2"></div><div><b>@ABCNews ✓</b>Welcome! Ask questions for our weather team with #AskABC</div></div>
+              <div class="msg"><div class="av a4"></div><div><b>@maria.r</b>The storm track looks a lot better than this morning</div></div>
+              <div class="msg"><div class="av a1"></div><div><b>@chazz</b>Happy Thanksgiving from Ohio 🦃</div></div>
+              <div class="msg"><div class="av a3"></div><div><b>@lena</b>Parade coverage next?</div></div>
+            </div>
+            <div class="newest"><svg><use href="#i-down"/></svg>Jump to newest</div>
+            <div class="composer" style="margin-bottom:30px"><span>Chat as Derek…</span><i><svg><use href="#i-send"/></svg></i></div>
+          </div>
+        </div>
+        <div class="gest"></div>
+      </div>
+      <div class="cap"><b><i>4</i>Live chat open</b><span>Chat opens under the video, the same panel as comments: pull it down to close, and the bar steps away meanwhile. "Go live" moves onto the video. Typing in chat (signed in) comes in a later step; reading works for everyone.</span></div>
+    </div>
+
+      </div>
+
+  <!-- 5 · fullscreen -->
+  <div class="shots" style="margin-top:38px">
+    <div class="shot wide">
+      <div class="hscroll">
+        <div class="land">
+          <div class="pic th g1" style="border-radius:0;position:absolute;inset:0;aspect-ratio:auto"></div>
+          <div class="shade"></div>
+          <div class="otitle">ABC News Live: 24/7 news, context and analysis<small>1,425 watching</small></div>
+          <div class="otile" style="right:24px;top:16px"><svg><use href="#i-gear"/></svg></div>
+          <div class="otile" style="right:72px;top:16px"><svg><use href="#i-chat"/></svg></div>
+          <div class="oseek" style="left:calc(50% - 130px)"><svg><use href="#i-rw"/></svg><i>10</i></div>
+          <div class="oplay"><svg><use href="#i-pause"/></svg></div>
+          <div class="oseek fw" style="left:calc(50% + 78px)"><svg><use href="#i-rw"/></svg><i>10</i></div>
+          <div class="tag" style="left:calc(24px + 76%)">−12:30 · 9:29 PM</div>
+          <div class="obottom">
+            <div class="orow"><span class="lchip">LIVE</span><span class="behindt">−12:30<span>behind live</span></span><div style="flex:1"></div><div class="otile" style="position:static;width:34px;height:34px;border-radius:12px"><svg style="width:18px;height:18px"><use href="#i-fsx"/></svg></div></div>
+            <div class="scrub"><b style="width:76%"></b><i style="left:76%"></i></div>
+            <div class="ends"><span>4 h ago</span><span>Now</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><b><i>5</i>Fullscreen, rewinding</b><span>The scrubber covers the last 4 hours, ending at "Now". While dragging, the label shows how far behind live you'd land and the clock time it was aired (live streams have no preview frames). The grey LIVE chip turns red at live; tap it to jump there.</span></div>
+    </div>
+    <!-- 5 · upcoming -->
+    <div class="shot">
+      <div class="phone">
+        <div class="sb blk"><span>9:41</span><span class="bt"></span></div>
+        <div class="scr">
+          <div class="vid th g2" style="border-radius:0"><div class="count"><small>Starts in</small><b>14:02:11</b></div></div>
+          <div class="det">
+            <div class="ttl">Launch day: Artemis III crew rollout</div>
+            <div class="sub2">Scheduled for tomorrow, 9:00 · 11 waiting</div>
+            <div class="chan"><div class="av a3" style="width:34px;height:34px"></div><b>NASA<small>12.6M subscribers</small></b><div class="subd">Subscribe</div></div>
+            <div class="remind"><svg><use href="#i-bell"/></svg>Notify me when it starts</div>
+            <div class="remnote">Skipii sends a notification at 9:00, signed in or not.</div>
+            <div class="setrow"><div class="tx"><b>Live streams</b><span>Settings › Playback. Off hides live and scheduled streams everywhere, like today.</span></div><div class="sw"></div></div>
+          </div>
+        </div>
+        <div class="gest"></div>
+      </div>
+      <div class="cap"><b><i>6</i>A scheduled stream</b><span>Opens on a countdown with Notify me. When it starts, the page turns into the live player by itself. A setting keeps live hidden for anyone who doesn't want it.</span></div>
+    </div>
+    <div class="shot wide">
+      <div class="hscroll">
+        <div class="land">
+          <div class="pic th g1" style="border-radius:0;position:absolute;inset:0;aspect-ratio:auto"></div>
+          <div class="chatcol">
+            <div class="msg"><div class="av a3"></div><div><b>@kevin_d</b>is this replaying the 7pm segment?</div></div>
+            <div class="msg"><div class="av a4"></div><div><b>@maria.r</b>The storm track looks a lot better</div></div>
+            <div class="msg"><div class="av a1"></div><div><b>@chazz</b>Happy Thanksgiving from Ohio 🦃</div></div>
+            <div class="msg"><div class="av a3"></div><div><b>@lena</b>Parade coverage next?</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><b>Later, maybe · Chat in fullscreen</b><span>The chat tile on the overlay could lay a see-through chat column over the right edge. Your call, after the basics.</span></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>Step 1 · Watch live</h3><ul><li>Live cards in feeds, red LIVE badge, "watching" count</li><li>Plays with rewind, pause, <b>Go live</b>; +10 dimmed at live</li><li>No resume spot, SponsorBlock, saved speed or download for live</li><li>Live activity says LIVE instead of a countdown</li><li>Setting to keep live hidden</li></ul></div>
+    <div class="note"><h3>Step 2 · Chat</h3><ul><li>Read-only live chat card + panel, Top chat / All</li><li>Chat replay on past streams, in step with the video</li><li>Viewer count kept fresh</li></ul></div>
+    <div class="note"><h3>Step 3 · Scheduled streams</h3><ul><li>Upcoming cards, countdown page</li><li><b>Notify me</b> = a Skipii notification at the start time</li></ul></div>
+    <div class="note"><h3>Later · Needs your account</h3><ul><li>Typing in chat</li><li>YouTube's own reminders</li><li>Live captions, chat in fullscreen</li></ul></div>
+  </div>
+</div>
+</body>
+</html>

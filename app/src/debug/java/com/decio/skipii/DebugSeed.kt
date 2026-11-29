@@ -20,6 +20,13 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 @OptIn(UnstableApi::class)
 class DebugSeed : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // `--es live_reminder <id>`: a reminder for <id> due now, so its notification can be checked without waiting.
+        intent.getStringExtra("live_reminder")?.let { id ->
+            val item = VideoItem(id, intent.getStringExtra("title") ?: "Test stream", intent.getStringExtra("channel") ?: "Test channel", null, null, null, 0, 0, null, upcoming = true)
+            if (!LiveReminders.isSet(id)) LiveReminders.toggle(context.applicationContext, item, System.currentTimeMillis() / 1000)
+            Log.i("Skipii", "debug seed: live reminder for $id due now")
+            return
+        }
         val pending = goAsync()
         Thread {
             runCatching { seed(context.applicationContext) }.onFailure { Log.w("Skipii", "debug seed failed", it) }

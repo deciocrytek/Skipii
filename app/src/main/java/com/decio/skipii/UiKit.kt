@@ -381,7 +381,7 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
         Box {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 23)
             QueuedBadge(video.id, Modifier.align(Alignment.TopStart).padding(10.dp))
-            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(10.dp))
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Row(modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
@@ -403,6 +403,11 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
                 Spacer(Modifier.height(4.dp))
                 CardMeta(video)
             }
+            // A scheduled stream: its reminder right on the card (live-streams.html screen 1).
+            if (video.upcoming && !tv) {
+                Spacer(Modifier.width(8.dp))
+                NotifyMePill(video, LocalMessage.current, Modifier.align(Alignment.CenterVertically))
+            }
         }
     }
 }
@@ -414,14 +419,14 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
 @Composable
 private fun CardMeta(video: VideoItem) {
     val c = MaterialTheme.colorScheme
-    val full = metaLine(video.channel, video.views, video.uploaded)
+    val full = metaLine(video)
     val style = LocalTextStyle.current.merge(TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
     val measurer = rememberTextMeasurer()
     BoxWithConstraints {
         val fits = remember(full, style, constraints.maxWidth) {
             measurer.measure(full, style, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth
         }
-        val rest = metaLine("", video.views, video.uploaded)
+        val rest = metaLine(video.copy(channel = ""))
         val split = !fits && video.channel.isNotBlank() && rest.isNotEmpty()
         Column {
             (if (split) listOf(video.channel, rest) else listOf(full)).forEach {
@@ -465,7 +470,7 @@ fun VideoRow(
     ) {
         Box(Modifier.width(140.dp)) {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = VideoRowCorner.value.toInt())
-            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
+            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
             // Not in the queue itself, where every row is queued.
             if (longPressMenu) QueuedBadge(video.id, Modifier.align(Alignment.TopStart).padding(6.dp), small = true)
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
@@ -475,7 +480,7 @@ fun VideoRow(
             Text(video.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Text(
-                listOfNotNull(video.channel.ifBlank { null }, video.views.takeIf { it >= 0 }?.let { viewsLine(it) }).joinDots(),
+                listOfNotNull(video.channel.ifBlank { null }, countLine(video)).joinDots(),
                 color = c.onSurfaceVariant,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -610,6 +615,11 @@ fun compactQuantity(n: Long): Long = when {
     n < 1_000_000 -> 1_000
     else -> 1_000_000
 }
+
+/** A card's "Channel · 1.4K watching" (live), "Channel · 11 waiting" (scheduled) or "Channel · 12K views · 2 days ago". */
+fun metaLine(video: VideoItem): String =
+    if (video.live || video.upcoming) listOfNotNull(video.channel.ifBlank { null }, countLine(video)).joinDots()
+    else metaLine(video.channel, video.views, video.uploaded)
 
 fun metaLine(channel: String, views: Long, uploaded: String?): String =
     listOfNotNull(

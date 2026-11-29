@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="one">%1$s assistindo</item>
+        <item quantity="many">%1$s assistindo</item>
+        <item quantity="other">%1$s assistindo</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$s aguardando</item>
+        <item quantity="many">%1$s aguardando</item>
+        <item quantity="other">%1$s aguardando</item>
+    </plurals>
+    <string name="live_badge">AO VIVO</string>
+    <string name="live_upcoming">Em breve</string>
+    <string name="live_started">Começou %1$s</string>
+    <string name="live_scheduled_for">Agendado para %1$s</string>
+    <string name="live_countdown_days">%1$s d %2$s</string>
+    <string name="live_starts_in">Começa em</string>
+    <string name="live_starting_soon">Começando em breve</string>
+    <string name="live_notify_me">Avisar</string>
+    <string name="live_notify_me_long">Avisar quando começar</string>
+    <string name="live_notify_set">Lembrete definido</string>
+    <string name="live_notify_note">O Skipii envia uma notificação às %1$s, com ou sem login.</string>
+    <string name="live_notify_note_unknown">O Skipii envia uma notificação quando começar, com ou sem login.</string>
+    <string name="live_notify_added">Você vai receber uma notificação quando começar</string>
+    <string name="live_notify_removed">Lembrete removido</string>
+    <string name="live_notify_allow">Permita notificações para receber lembretes</string>
+    <string name="live_go_live">Ir ao vivo</string>
+    <string name="live_behind">%1$s atrás</string>
+    <string name="live_behind_live">atrás do ao vivo</string>
+    <string name="live_now">Agora</string>
+    <string name="live_reminder_channel">Lembretes de lives</string>
+    <string name="live_reminder_channel_description">Quando começa uma live da qual você pediu aviso</string>
+    <string name="live_reminder_live">%1$s está ao vivo</string>
+    <string name="live_reminder_starting">%1$s está começando</string>
+    <string name="live_chat">Chat ao vivo</string>
+    <string name="live_chat_replay">Replay do chat</string>
+    <string name="live_chat_top">Chat principal</string>
+    <string name="live_chat_all">Tudo</string>
+    <string name="live_chat_newest">Ir para as mais recentes</string>
+    <string name="live_chat_hint">Conversar como %1$s…</string>
+    <string name="live_chat_hint_plain">Diga algo…</string>
+    <string name="live_chat_sign_in">Faça login para conversar</string>
+    <string name="live_chat_off">O chat está desativado nesta live</string>
+    <string name="live_chat_waiting">Aguardando mensagens…</string>
+    <string name="live_chat_failed">Não foi possível carregar o chat</string>
+    <string name="live_chat_send">Enviar</string>
+    <string name="live_chat_send_failed">Não foi possível enviar sua mensagem</string>
+    <string name="live_chat_cant_send">Só algumas pessoas podem escrever neste chat</string>
+    <string name="live_chat_close">Fechar chat</string>
+    <string name="live_chat_show">Mostrar chat</string>
+    <string name="live_chat_hide">Ocultar chat</string>
+    <string name="live_setting">Lives</string>
+    <string name="live_setting_on">Aparecem nos feeds e na busca, com as agendadas</string>
+    <string name="live_setting_off">Ocultas em todo lugar</string>
+</resources>

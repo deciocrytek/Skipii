@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="one">%1$s देख रहा है</item>
+        <item quantity="other">%1$s देख रहे हैं</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$s इंतज़ार में</item>
+        <item quantity="other">%1$s इंतज़ार में</item>
+    </plurals>
+    <string name="live_badge">लाइव</string>
+    <string name="live_upcoming">जल्द आ रहा है</string>
+    <string name="live_started">शुरू हुआ: %1$s</string>
+    <string name="live_scheduled_for">%1$s के लिए शेड्यूल</string>
+    <string name="live_countdown_days">%1$s दिन %2$s</string>
+    <string name="live_starts_in">शुरू होने में</string>
+    <string name="live_starting_soon">जल्द शुरू होगा</string>
+    <string name="live_notify_me">याद दिलाएं</string>
+    <string name="live_notify_me_long">शुरू होने पर याद दिलाएं</string>
+    <string name="live_notify_set">रिमाइंडर सेट है</string>
+    <string name="live_notify_note">Skipii %1$s पर सूचना भेजेगा, साइन इन हों या नहीं।</string>
+    <string name="live_notify_note_unknown">Skipii शुरू होने पर सूचना भेजेगा, साइन इन हों या नहीं।</string>
+    <string name="live_notify_added">शुरू होने पर आपको सूचना मिलेगी</string>
+    <string name="live_notify_removed">रिमाइंडर हटाया गया</string>
+    <string name="live_notify_allow">रिमाइंडर पाने के लिए सूचनाओं की अनुमति दें</string>
+    <string name="live_go_live">लाइव पर जाएं</string>
+    <string name="live_behind">%1$s पीछे</string>
+    <string name="live_behind_live">लाइव से पीछे</string>
+    <string name="live_now">अभी</string>
+    <string name="live_reminder_channel">लाइव रिमाइंडर</string>
+    <string name="live_reminder_channel_description">जब कोई स्ट्रीम शुरू हो जिसके लिए आपने रिमाइंडर मांगा था</string>
+    <string name="live_reminder_live">%1$s अभी लाइव है</string>
+    <string name="live_reminder_starting">%1$s शुरू हो रहा है</string>
+    <string name="live_chat">लाइव चैट</string>
+    <string name="live_chat_replay">चैट रीप्ले</string>
+    <string name="live_chat_top">टॉप चैट</string>
+    <string name="live_chat_all">सभी</string>
+    <string name="live_chat_newest">नए संदेशों पर जाएं</string>
+    <string name="live_chat_hint">%1$s के रूप में चैट करें…</string>
+    <string name="live_chat_hint_plain">कुछ लिखें…</string>
+    <string name="live_chat_sign_in">चैट करने के लिए साइन इन करें</string>
+    <string name="live_chat_off">इस स्ट्रीम के लिए चैट बंद है</string>
+    <string name="live_chat_waiting">संदेशों का इंतज़ार…</string>
+    <string name="live_chat_failed">चैट लोड नहीं हो सकी</string>
+    <string name="live_chat_send">भेजें</string>
+    <string name="live_chat_send_failed">आपका संदेश नहीं भेजा जा सका</string>
+    <string name="live_chat_cant_send">इस चैट में सिर्फ़ कुछ लोग लिख सकते हैं</string>
+    <string name="live_chat_close">चैट बंद करें</string>
+    <string name="live_chat_show">चैट दिखाएं</string>
+    <string name="live_chat_hide">चैट छिपाएं</string>
+    <string name="live_setting">लाइव स्ट्रीम</string>
+    <string name="live_setting_on">फ़ीड और सर्च में, शेड्यूल की गई स्ट्रीम के साथ</string>
+    <string name="live_setting_off">हर जगह छिपी हुई</string>
+</resources>

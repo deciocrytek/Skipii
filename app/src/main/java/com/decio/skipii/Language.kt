@@ -35,6 +35,7 @@ object AppLanguage {
         Choice("fr", "Français"),
         Choice("de", "Deutsch"),
         Choice("it", "Italiano"),
+        Choice("pl", "Polski"),
         Choice("id", "Bahasa Indonesia"),
         Choice("tr", "Türkçe"),
         Choice("vi", "Tiếng Việt"),

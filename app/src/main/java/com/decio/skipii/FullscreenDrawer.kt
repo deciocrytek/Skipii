@@ -147,7 +147,7 @@ private fun DrawerCard(video: VideoItem, onClick: () -> Unit, onLongClick: (() -
     Column(Modifier.width(160.dp).pressable(pressedScale = 0.96f, onLongClick = onLongClick, onClick = onClick)) {
         Box {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 12)
-            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(5.dp), small = true)
+            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(5.dp), small = true)
             QueuedBadge(video.id, Modifier.align(Alignment.TopStart).padding(5.dp), small = true)
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }

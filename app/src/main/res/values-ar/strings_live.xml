@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live streams (Live.kt, LiveChat.kt). -->
+<resources>
+    <plurals name="live_watching">
+        <item quantity="zero">%1$s يشاهدون</item>
+        <item quantity="one">%1$s يشاهد</item>
+        <item quantity="two">%1$s يشاهدان</item>
+        <item quantity="few">%1$s يشاهدون</item>
+        <item quantity="many">%1$s يشاهدون</item>
+        <item quantity="other">%1$s يشاهدون</item>
+    </plurals>
+    <plurals name="live_waiting">
+        <item quantity="zero">%1$s ينتظرون</item>
+        <item quantity="one">%1$s ينتظر</item>
+        <item quantity="two">%1$s ينتظران</item>
+        <item quantity="few">%1$s ينتظرون</item>
+        <item quantity="many">%1$s ينتظرون</item>
+        <item quantity="other">%1$s ينتظرون</item>
+    </plurals>
+    <string name="live_badge">مباشر</string>
+    <string name="live_upcoming">قريبًا</string>
+    <string name="live_started">بدأ %1$s</string>
+    <string name="live_scheduled_for">مجدول في %1$s</string>
+    <string name="live_countdown_days">%1$s يوم %2$s</string>
+    <string name="live_starts_in">يبدأ بعد</string>
+    <string name="live_starting_soon">يبدأ قريبًا</string>
+    <string name="live_notify_me">ذكّرني</string>
+    <string name="live_notify_me_long">ذكّرني عند البدء</string>
+    <string name="live_notify_set">تم ضبط التذكير</string>
+    <string name="live_notify_note">يرسل Skipii إشعارًا في %1$s، سواء سجّلت الدخول أم لا.</string>
+    <string name="live_notify_note_unknown">يرسل Skipii إشعارًا عند البدء، سواء سجّلت الدخول أم لا.</string>
+    <string name="live_notify_added">ستتلقى إشعارًا عند البدء</string>
+    <string name="live_notify_removed">تمت إزالة التذكير</string>
+    <string name="live_notify_allow">اسمح بالإشعارات لتلقي التذكيرات</string>
+    <string name="live_go_live">إلى البث المباشر</string>
+    <string name="live_behind">متأخر %1$s</string>
+    <string name="live_behind_live">عن البث المباشر</string>
+    <string name="live_now">الآن</string>
+    <string name="live_reminder_channel">تذكيرات البث المباشر</string>
+    <string name="live_reminder_channel_description">عند بدء بث طلبت التذكير به</string>
+    <string name="live_reminder_live">%1$s يبث الآن</string>
+    <string name="live_reminder_starting">%1$s يبدأ البث</string>
+    <string name="live_chat">الدردشة المباشرة</string>
+    <string name="live_chat_replay">إعادة الدردشة</string>
+    <string name="live_chat_top">أهم الرسائل</string>
+    <string name="live_chat_all">الكل</string>
+    <string name="live_chat_newest">إلى الأحدث</string>
+    <string name="live_chat_hint">الدردشة باسم %1$s…</string>
+    <string name="live_chat_hint_plain">اكتب شيئًا…</string>
+    <string name="live_chat_sign_in">سجّل الدخول للدردشة</string>
+    <string name="live_chat_off">الدردشة متوقفة في هذا البث</string>
+    <string name="live_chat_waiting">في انتظار الرسائل…</string>
+    <string name="live_chat_failed">تعذّر تحميل الدردشة</string>
+    <string name="live_chat_send">إرسال</string>
+    <string name="live_chat_send_failed">تعذّر إرسال رسالتك</string>
+    <string name="live_chat_cant_send">يمكن لبعض الأشخاص فقط الكتابة في هذه الدردشة</string>
+    <string name="live_chat_close">إغلاق الدردشة</string>
+    <string name="live_chat_show">إظهار الدردشة</string>
+    <string name="live_chat_hide">إخفاء الدردشة</string>
+    <string name="live_setting">البث المباشر</string>
+    <string name="live_setting_on">يظهر في الخلاصات والبحث، مع البث المجدول</string>
+    <string name="live_setting_off">مخفي في كل مكان</string>
+</resources>
