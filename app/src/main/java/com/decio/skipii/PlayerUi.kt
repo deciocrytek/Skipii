@@ -985,6 +985,9 @@ fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Mo
                             LocalVideoSurface.current(Modifier.fillMaxSize().aspectFit(state.videoAspect).hideStaleVideo(state))
                         }
                     }
+                    if (state.hidesStaleVideo || state.audioOnlyDownload) {
+                        Thumbnail(item.thumbnail, Modifier.fillMaxSize(), radius = 0)
+                    }
                 }
             }
             Spacer(Modifier.width(12.dp))

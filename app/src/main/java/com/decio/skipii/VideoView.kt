@@ -425,10 +425,13 @@ fun VideoContent(
                         scaleY = 1f + 0.03f * n
                     },
                 ) {
-                    // Under the (transparent until it has a frame) TextureView, so opening or
-                    // re-attaching never shows a black void.
+                    // Under the surface, and on top while stale/audio-only so SurfaceView can stay
+                    // View.VISIBLE to receive the first frame without showing a stale frame or hole.
                     Thumbnail(state.current?.thumbnail, Modifier.fillMaxSize(), radius = 0)
                     LocalVideoSurface.current(Modifier.fillMaxSize().hideStaleVideo(state))
+                    if (state.hidesStaleVideo || state.audioOnlyDownload) {
+                        Thumbnail(state.current?.thumbnail, Modifier.fillMaxSize(), radius = 0)
+                    }
                 }
             }
             // Captions on the picture, stepping up out of the controls' way while they show (and the Ask pill's).

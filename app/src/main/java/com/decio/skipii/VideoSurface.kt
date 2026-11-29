@@ -1,13 +1,14 @@
 package com.decio.skipii
 
-import android.graphics.SurfaceTexture
-import android.view.Surface
-import android.view.TextureView
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -20,71 +21,58 @@ val LocalVideoSurface = androidx.compose.runtime.staticCompositionLocalOf<@Compo
 val NoVideoSurface: @Composable (Modifier) -> Unit = {}
 
 /**
- * The one surface the decoder draws into, kept alive for the whole process.
- *
- * Why: a TextureView destroys its SurfaceTexture whenever it leaves the window (moving it
- * from the full player to the mini-player does exactly that). The decoder then loses its
- * output, is rebuilt, and waits for the next keyframe — seconds of frozen picture, the
- * "flash" when minimizing. Here the SurfaceTexture is never released (the destroy callback
- * returns false) and is handed back to whichever TextureView shows the video next, so the
- * player's surface never changes and playback never notices a move.
- */
-object SharedVideoTexture {
-    var texture: SurfaceTexture? = null
-        private set
-    var surface: Surface? = null
-        private set
-    /** Bumped when the surface first exists, so players can be pointed at it. */
-    var version by mutableIntStateOf(0)
-        private set
-
-    fun adopt(view: TextureView, fresh: SurfaceTexture) {
-        val kept = texture
-        if (kept == null) {
-            texture = fresh
-            surface = Surface(fresh)
-            version++
-        } else if (kept !== fresh) {
-            // The view made a new one on re-attach: swap ours back in (releases the new one).
-            runCatching { view.setSurfaceTexture(kept) }
-                .onFailure { AppLog.w("Skipii", "couldn't re-attach the video texture", it) }
-        }
-    }
-}
-
-/**
- * The video, in a TextureView this app owns. All TextureViews show [SharedVideoTexture];
- * the player's output surface is set once and never cleared while the app runs.
+ * The video, in a [SurfaceView] so SurfaceFlinger / Hardware Composer (HWC) can composite
+ * decoded video frames directly as a hardware overlay without GPU-compositing every frame
+ * into the app's UI window.
  */
 @Composable
-fun VideoSurface(player: Player?, modifier: Modifier = Modifier) {
+fun VideoSurface(player: Player?, modifier: Modifier = Modifier, visible: Boolean = true) {
+    val currentPlayer by rememberUpdatedState(player)
+    var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+    var hasSurface by remember { mutableStateOf(false) }
+
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            TextureView(context).apply {
-                // A view created after the texture exists shows it straight away.
-                SharedVideoTexture.texture?.let { runCatching { setSurfaceTexture(it) } }
-                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) = SharedVideoTexture.adopt(this@apply, st)
-                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
-                    // Never let the view release it: the next view (or this one, re-attached) reuses it.
-                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = st !== SharedVideoTexture.texture
-                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = AvSync.onFrameDrawn()
-                }
-                addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {
-                        // Before the hardware layer is built, so it adopts the kept texture.
-                        val kept = SharedVideoTexture.texture ?: return
-                        if (surfaceTexture !== kept) runCatching { setSurfaceTexture(kept) }
+            SurfaceView(context).apply {
+                clipToOutline = true
+                surfaceView = this
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) {
+                        hasSurface = true
+                        val s = holder.surface
+                        if (s.isValid) {
+                            currentPlayer?.setVideoSurface(s)
+                        }
                     }
-                    override fun onViewDetachedFromWindow(v: View) {}
+
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                        hasSurface = false
+                        val destroyed = holder.surface
+                        PlaybackService.clearVideoSurfaceSync(destroyed)
+                        currentPlayer?.clearVideoSurface(destroyed)
+                    }
                 })
             }
         },
+        update = { view ->
+            val targetVis = if (visible) View.VISIBLE else View.INVISIBLE
+            if (view.visibility != targetVis) view.visibility = targetVis
+        },
     )
-    val version = SharedVideoTexture.version
-    LaunchedEffect(player, version) {
-        val surface = SharedVideoTexture.surface ?: return@LaunchedEffect
-        player?.setVideoSurface(surface)
+
+    DisposableEffect(player) {
+        val s = surfaceView?.holder?.surface
+        if (player != null && hasSurface && s != null && s.isValid) {
+            player.setVideoSurface(s)
+        }
+        onDispose {
+            val disposedSurface = surfaceView?.holder?.surface
+            if (player != null && disposedSurface != null) {
+                player.clearVideoSurface(disposedSurface)
+            }
+        }
     }
 }

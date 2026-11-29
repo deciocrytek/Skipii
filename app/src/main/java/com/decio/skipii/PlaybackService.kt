@@ -136,6 +136,7 @@ class PlaybackService : MediaSessionService() {
         live = LiveActivity(this, player, resolver)
         widgets = WidgetBridge(this, player)
         UpNextHold.bind(player)
+        activePlayer = player
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())
@@ -165,6 +166,20 @@ class PlaybackService : MediaSessionService() {
     private var live: LiveActivity? = null
     private var widgets: WidgetBridge? = null
 
+    companion object {
+        @Volatile
+        private var activePlayer: ExoPlayer? = null
+
+        /**
+         * Detaches [surface] synchronously on the in-process [ExoPlayer] before
+         * [android.view.SurfaceHolder.Callback.surfaceDestroyed] returns, preventing
+         * MediaCodec from rendering to an obsolete Surface across async controller IPC.
+         */
+        fun clearVideoSurfaceSync(surface: android.view.Surface) {
+            activePlayer?.clearVideoSurface(surface)
+        }
+    }
+
     override fun onDestroy() {
         UpNextHold.unbind()
         liveGuard?.release()
@@ -172,6 +187,7 @@ class PlaybackService : MediaSessionService() {
         watchTime?.finish()
         live?.release()
         widgets?.release()
+        activePlayer = null
         session?.run {
             player.release()
             release()

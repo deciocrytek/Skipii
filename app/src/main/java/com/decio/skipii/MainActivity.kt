@@ -637,7 +637,9 @@ fun SkipiiApp() {
         // One video surface that moves between player, fullscreen and mini-player (never two
         // at once), so the picture is never rebuilt and never blinks back to the thumbnail.
         val sharedSurface = remember(player) {
-            androidx.compose.runtime.movableContentOf { m: Modifier -> VideoSurface(player.controller, m) }
+            androidx.compose.runtime.movableContentOf { m: Modifier ->
+                VideoSurface(player.controller, m, visible = !player.audioOnlyDownload && !AudioOnly.enabled)
+            }
         }
         val queueAdd = remember(player) { { v: VideoItem -> player.addToQueue(v) } }
         val queueIndex = remember(player.queue) {
