@@ -109,7 +109,7 @@ object AudioTrackPreference {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         val savedMode = prefs?.getString(KEY_MODE, null)?.let { s -> Mode.entries.firstOrNull { it.name == s } } ?: Mode.Original
         allowAutoDub = prefs?.getBoolean(KEY_AUTO_DUB, false) == true
         lastPickedLanguage = prefs?.getString(KEY_LAST_LANG, null)?.ifBlank { null }

@@ -67,7 +67,7 @@ object SponsorBlock {
     private val actions = mutableStateMapOf<Category, Action>()
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("sponsorblock", Context.MODE_PRIVATE).also { prefs = it }
+        val p = People.prefs(context, "sponsorblock").also { prefs = it }
         enabled = p.getBoolean("enabled", true)
         Category.entries.forEach { c ->
             actions[c] = p.getString("action_${c.key}", null)?.let { runCatching { Action.valueOf(it) }.getOrNull() } ?: c.defaultAction

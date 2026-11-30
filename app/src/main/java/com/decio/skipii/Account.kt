@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -18,6 +20,26 @@ import kotlin.random.Random
 
 @Immutable
 data class Profile(val name: String, val handle: String?, val avatar: String?)
+
+/**
+ * One YouTube channel a Google sign-in can act as (the account switcher's list, [InnerTube.accountChannels]): the
+ * Google account's own channel ([pageId] null) and every brand channel it manages ([pageId] = the channel's page
+ * id, sent as X-Goog-PageId). [authUser] is the Google account's slot in the session (0 for Skipii's sign-ins);
+ * [googleAccount] its address, when YouTube gave one; [selected] the one the answer was for.
+ */
+@Immutable
+data class YouTubeChannel(
+    val name: String,
+    val handle: String?,
+    val photo: String?,
+    val pageId: String?,
+    val authUser: Int = 0,
+    val selected: Boolean = false,
+    val googleAccount: String? = null,
+) {
+    /** The same channel, whatever else changed (a new photo, the selection). */
+    fun sameAs(other: YouTubeChannel) = pageId == other.pageId && authUser == other.authUser
+}
 
 @Immutable
 data class PlaylistRef(val id: String, val title: String, val thumbnail: String?, val subtitle: String?)
@@ -127,21 +149,29 @@ object Account {
         private set
     val signedIn get() = profile != null
 
-    private var store: SecureStore? = null
-    private val cookies = linkedMapOf<String, String>()
-    private var clientVersion = FALLBACK_CLIENT_VERSION
-    private var visitorData: String? = null
+    /**
+     * The active person's session (People.kt). A request keeps the jar it started with ([InnerTube.post], the
+     * watch pings), so one still on its way when people switch answers to, and merges rotated cookies into, the
+     * person it was sent for, never the next one's account.
+     */
+    @Volatile
+    var jar = AccountJar(null)
+        private set
 
     fun init(context: Context) {
-        val s = SecureStore(context, "account").also { store = it }
-        s.get(KEY_COOKIES)?.let { parseCookieHeader(it, cookies) }
-        s.get(KEY_CLIENT_VERSION)?.let { clientVersion = it }
-        visitorData = s.get(KEY_VISITOR)
+        // Also run on a switch between people: everything here is the new person's.
+        val s = SecureStore(context, People.fileFor(People.activeId, "account"))
+        val j = AccountJar(s)
+        jar = j
         val name = s.get(KEY_NAME)
-        if (name != null && cookies.containsKey("SAPISID")) {
-            profile = Profile(name, s.get(KEY_HANDLE), s.get(KEY_AVATAR))
-        }
+        profile = if (name != null && j.has("SAPISID")) Profile(name, s.get(KEY_HANDLE), s.get(KEY_AVATAR)) else null
+        googleAccount = if (profile != null) s.get(KEY_GOOGLE) else null
+        People.noteAccount(profile)
     }
+
+    /** The Google account behind the session (its address, else null), so the people on it can be told apart. */
+    var googleAccount by mutableStateOf<String?>(null)
+        private set
 
     /** True once the WebView's cookies prove a completed YouTube sign-in. */
     fun looksSignedIn(cookieHeader: String?): Boolean {
@@ -149,15 +179,20 @@ object Account {
         return "SAPISID" in names && "LOGIN_INFO" in names
     }
 
-    /** Takes over the WebView session: stores the cookies, then loads the account's name. */
-    suspend fun completeSignIn(cookieHeader: String) = withContext(Dispatchers.IO) {
-        synchronized(cookies) {
-            cookies.clear()
-            parseCookieHeader(cookieHeader, cookies)
-        }
-        persistCookies()
-        refreshClientConfig()
-        val menu = InnerTube.post("account/account_menu", JSONObject())
+    /**
+     * Takes over the WebView session: stores the cookies, then loads the account's name. Returns the channels the
+     * Google account can act as (empty if YouTube didn't say): with more than one, the sign-in page asks which.
+     */
+    suspend fun completeSignIn(cookieHeader: String): List<YouTubeChannel> = withContext(Dispatchers.IO) {
+        val j = jar
+        j.replace(cookieHeader)
+        j.refreshClientConfig()
+        val channels = runCatching { InnerTube.accountChannels(j) }
+            .onFailure { AppLog.w("Skipii", "account: channel list failed: ${it.message}") }
+            .getOrDefault(emptyList())
+        // Whichever channel YouTube answered for is written down, so the session never drifts to another one.
+        channels.firstOrNull { it.selected }?.let { j.useIdentity(it.pageId, it.authUser) }
+        val menu = InnerTube.post("account/account_menu", JSONObject(), jar = j)
         var found: Profile? = null
         // A fallback name is stored with the session, so it stays in the language of the sign-in.
         val fallbackName = str(R.string.app_account_fallback_name)
@@ -171,23 +206,146 @@ object Account {
             }
         }
         val p = found ?: Profile(fallbackName, null, null)
-        store?.apply {
-            put(KEY_NAME, p.name); put(KEY_HANDLE, p.handle); put(KEY_AVATAR, p.avatar)
+        val google = channels.firstNotNullOfOrNull { it.googleAccount }
+        j.store?.apply {
+            put(KEY_NAME, p.name); put(KEY_HANDLE, p.handle); put(KEY_AVATAR, p.avatar); put(KEY_GOOGLE, google)
         }
-        withContext(Dispatchers.Main) { profile = p }
+        AppLog.i("Skipii", "account: signed in, ${channels.size} channel(s) on the account")
+        withContext(Dispatchers.Main) {
+            // Only if this is still the person who signed in (a switch can't land mid-sign-in, but be sure).
+            if (jar === j) { profile = p; googleAccount = google; People.noteAccount(p) }
+        }
+        channels
     }
 
+    /**
+     * The active person acts as [channel] from now on (a brand channel of their Google account, or its own): every
+     * request carries it. Their bells and the Subscriptions row were the other channel's, so they go; the caller
+     * rebuilds the window ([People.reopen]) so no feed of the other channel stays on screen.
+     */
+    fun useChannel(context: Context, channel: YouTubeChannel) {
+        val j = jar
+        j.useIdentity(channel.pageId, channel.authUser)
+        j.store?.apply {
+            put(KEY_NAME, channel.name); put(KEY_HANDLE, channel.handle); put(KEY_AVATAR, channel.photo)
+            channel.googleAccount?.let { put(KEY_GOOGLE, it) }
+        }
+        Bells.clear()
+        People.prefs(context, CHANNELS_PREFS).edit().clear().apply()
+        AppLog.i("Skipii", "account: now acting as ${if (channel.pageId == null) "the account's own channel" else "a brand channel"}")
+    }
+
+    /**
+     * Copies person [fromId]'s Google session to person [toId] acting as [channel] (Add › another channel of a
+     * Google account already on the phone): no second sign-in. Each copy keeps its own cookies from then on.
+     */
+    fun copySession(context: Context, fromId: String, toId: String, channel: YouTubeChannel) {
+        val from = SecureStore(context, People.fileFor(fromId, "account"))
+        val to = SecureStore(context, People.fileFor(toId, "account"))
+        listOf(KEY_COOKIES, KEY_CLIENT_VERSION, KEY_VISITOR).forEach { to.put(it, from.get(it)) }
+        to.put(KEY_PAGE_ID, channel.pageId)
+        to.put(KEY_AUTH_USER, channel.authUser.toString())
+        to.put(KEY_NAME, channel.name); to.put(KEY_HANDLE, channel.handle); to.put(KEY_AVATAR, channel.photo)
+        to.put(KEY_GOOGLE, channel.googleAccount ?: from.get(KEY_GOOGLE))
+    }
+
+    /** Person [id]'s session, active or not (to list the channels of their Google account). */
+    fun jarOf(context: Context, id: String): AccountJar =
+        if (id == People.activeId) jar else AccountJar(SecureStore(context, People.fileFor(id, "account")))
+
     fun signOut() {
-        synchronized(cookies) { cookies.clear() }
-        store?.clear()
+        jar.clear()
         profile = null
+        googleAccount = null
+        People.noteAccount(null)
         // The bells are the account's; signed out there are none (and no new-video notifications).
         Bells.clear()
         android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
     }
 
+    internal fun clientVersion() = jar.clientVersion
+    internal fun visitorData() = jar.visitorData
+    internal fun cookieHeader(): String = jar.cookieHeader()
+    internal fun authorization(origin: String = ORIGIN): String? = jar.authorization(origin)
+    internal fun absorbSetCookies(setCookies: List<String>) = jar.absorbSetCookies(setCookies)
+
+    const val ORIGIN = "https://www.youtube.com"
+    internal const val FALLBACK_CLIENT_VERSION = "2.20260901.00.00"
+    internal const val KEY_COOKIES = "cookies"
+    internal const val KEY_CLIENT_VERSION = "client_version"
+    internal const val KEY_VISITOR = "visitor"
+    internal const val KEY_PAGE_ID = "page_id"
+    internal const val KEY_AUTH_USER = "auth_user"
+    private const val KEY_GOOGLE = "google_account"
+    private const val KEY_NAME = "name"
+    private const val KEY_HANDLE = "handle"
+    private const val KEY_AVATAR = "avatar"
+}
+
+/**
+ * One person's YouTube session: the youtube.com cookies (kept encrypted in [store]), the web client version
+ * and the visitor id. Empty ([store] null) before Account.init and for someone never signed in; a guest's is
+ * empty too, so even its anonymous requests carry nothing of anyone else's.
+ */
+class AccountJar internal constructor(internal val store: SecureStore?) {
+    private val cookies = linkedMapOf<String, String>()
+    @Volatile
+    var clientVersion = Account.FALLBACK_CLIENT_VERSION
+        private set
+    @Volatile
+    var visitorData: String? = null
+        private set
+    /** The brand channel this session acts as (X-Goog-PageId); null = the Google account's own channel. */
+    @Volatile
+    var pageId: String? = null
+        private set
+    /** The Google account's slot in the session (X-Goog-AuthUser). */
+    @Volatile
+    var authUser: Int = 0
+        private set
+
+    init {
+        store?.get(Account.KEY_COOKIES)?.let { parseCookieHeader(it, cookies) }
+        store?.get(Account.KEY_CLIENT_VERSION)?.let { clientVersion = it }
+        visitorData = store?.get(Account.KEY_VISITOR)
+        pageId = store?.get(Account.KEY_PAGE_ID)
+        authUser = store?.get(Account.KEY_AUTH_USER)?.toIntOrNull() ?: 0
+    }
+
+    internal fun useIdentity(pageId: String?, authUser: Int) {
+        this.pageId = pageId
+        this.authUser = authUser
+        store?.put(Account.KEY_PAGE_ID, pageId)
+        store?.put(Account.KEY_AUTH_USER, authUser.toString())
+    }
+
+    /** The headers that say which account and channel a signed-in request is for (youtube.com sends the same). */
+    internal fun identify(builder: Request.Builder): Request.Builder = builder.apply {
+        header("X-Goog-AuthUser", authUser.toString())
+        pageId?.let { header("X-Goog-PageId", it) }
+    }
+
+    fun has(name: String) = synchronized(cookies) { cookies.containsKey(name) }
+
+    internal fun replace(cookieHeader: String) {
+        synchronized(cookies) {
+            cookies.clear()
+            parseCookieHeader(cookieHeader, cookies)
+        }
+        persistCookies()
+    }
+
+    internal fun clear() {
+        synchronized(cookies) { cookies.clear() }
+        clientVersion = Account.FALLBACK_CLIENT_VERSION
+        visitorData = null
+        pageId = null
+        authUser = 0
+        store?.clear()
+    }
+
     /** youtube.com embeds the current web client version; requests with a stale one get odd results. */
-    private fun refreshClientConfig() {
+    internal fun refreshClientConfig() {
         runCatching {
             val request = Request.Builder().url("https://www.youtube.com/?hl=en")
                 .header("User-Agent", Net.USER_AGENT)
@@ -199,18 +357,15 @@ object Account {
                 Regex("\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { clientVersion = it }
                 Regex("\"VISITOR_DATA\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { visitorData = it }
             }
-            store?.put(KEY_CLIENT_VERSION, clientVersion)
-            store?.put(KEY_VISITOR, visitorData)
+            store?.put(Account.KEY_CLIENT_VERSION, clientVersion)
+            store?.put(Account.KEY_VISITOR, visitorData)
         }
     }
-
-    internal fun clientVersion() = clientVersion
-    internal fun visitorData() = visitorData
 
     internal fun cookieHeader(): String = synchronized(cookies) { cookies.entries.joinToString("; ") { "${it.key}=${it.value}" } }
 
     /** youtube.com's own request signature: SHA-1 of "timestamp SAPISID origin". */
-    internal fun authorization(origin: String = ORIGIN): String? {
+    internal fun authorization(origin: String = Account.ORIGIN): String? {
         val ts = System.currentTimeMillis() / 1000
         fun hash(secret: String): String {
             val digest = MessageDigest.getInstance("SHA-1").digest("$ts $secret $origin".toByteArray())
@@ -232,6 +387,8 @@ object Account {
         if (setCookies.isEmpty()) return
         var changed = false
         synchronized(cookies) {
+            // A jar signed out meanwhile stays signed out: a late answer doesn't bring the session back.
+            if (cookies.isEmpty()) return
             setCookies.forEach { header ->
                 val pair = header.substringBefore(';')
                 val name = pair.substringBefore('=').trim()
@@ -243,7 +400,7 @@ object Account {
         if (changed) persistCookies()
     }
 
-    private fun persistCookies() = store?.put(KEY_COOKIES, cookieHeader())
+    private fun persistCookies() = store?.put(Account.KEY_COOKIES, cookieHeader())
 
     private fun parseCookieHeader(header: String, into: MutableMap<String, String>) {
         header.split(';').forEach { part ->
@@ -251,15 +408,6 @@ object Account {
             if (name.isNotEmpty()) into[name] = part.substringAfter('=', "").trim()
         }
     }
-
-    const val ORIGIN = "https://www.youtube.com"
-    private const val FALLBACK_CLIENT_VERSION = "2.20260901.00.00"
-    private const val KEY_COOKIES = "cookies"
-    private const val KEY_CLIENT_VERSION = "client_version"
-    private const val KEY_VISITOR = "visitor"
-    private const val KEY_NAME = "name"
-    private const val KEY_HANDLE = "handle"
-    private const val KEY_AVATAR = "avatar"
 }
 
 /**
@@ -275,35 +423,44 @@ object InnerTube {
     internal fun postAny(endpoint: String, body: JSONObject): JSONObject =
         if (Account.signedIn) post(endpoint, body) else post(endpoint, body, anonymous = true)
 
-    internal fun post(endpoint: String, body: JSONObject, anonymous: Boolean = false): JSONObject {
-        val auth = if (anonymous) null else Account.authorization() ?: throw NotSignedInException()
+    internal fun post(
+        endpoint: String,
+        body: JSONObject,
+        anonymous: Boolean = false,
+        jar: AccountJar = Account.jar,
+        hl: String = "en",
+    ): JSONObject {
+        // One person's session throughout, even if people switch while this is on its way (People.kt).
+        val auth = if (anonymous) null else jar.authorization() ?: throw NotSignedInException()
         body.put(
             "context",
             JSONObject().put(
                 "client",
                 JSONObject()
                     .put("clientName", "WEB")
-                    .put("clientVersion", Account.clientVersion())
-                    .put("hl", "en")
+                    .put("clientVersion", jar.clientVersion)
+                    .put("hl", hl)
                     .put("gl", "US")
-                    .apply { Account.visitorData()?.let { put("visitorData", it) } },
-            ),
+                    .apply { jar.visitorData?.let { put("visitorData", it) } },
+            ).apply {
+                // A brand channel: the request is on its behalf (with X-Goog-PageId below, as youtube.com does).
+                if (auth != null) jar.pageId?.let { put("user", JSONObject().put("onBehalfOfUser", it)) }
+            },
         )
         val request = Request.Builder()
             .url("$BASE$endpoint?prettyPrint=false")
             .post(body.toString().toRequestBody(JSON_TYPE))
             .header("User-Agent", Net.USER_AGENT)
-            .apply { if (auth != null) { header("Cookie", Account.cookieHeader()); header("Authorization", auth) } }
+            .apply { if (auth != null) { header("Cookie", jar.cookieHeader()); header("Authorization", auth); jar.identify(this) } else header("X-Goog-AuthUser", "0") }
             .header("Origin", Account.ORIGIN)
             .header("X-Origin", Account.ORIGIN)
             .header("Referer", Account.ORIGIN + "/")
-            .header("X-Goog-AuthUser", "0")
             .header("X-Youtube-Client-Name", "1")
-            .header("X-Youtube-Client-Version", Account.clientVersion())
-            .apply { Account.visitorData()?.let { header("X-Goog-Visitor-Id", it) } }
+            .header("X-Youtube-Client-Version", jar.clientVersion)
+            .apply { jar.visitorData?.let { header("X-Goog-Visitor-Id", it) } }
             .build()
         Net.client.newCall(request).execute().use { r ->
-            if (auth != null) Account.absorbSetCookies(r.headers("Set-Cookie"))
+            if (auth != null) jar.absorbSetCookies(r.headers("Set-Cookie"))
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw YouTubeRefusedException(r.code)
             return JSONObject(text)
@@ -321,12 +478,32 @@ object InnerTube {
      * Home. [next] is either the feed's own next page or a category chip's token: a chip loads
      * as a continuation of FEwhat_to_watch (its answer replaces the feed's body, and its own
      * "load more" pages on from there). The first page also carries the chips.
+     *
+     * Outside English, a parallel first-page browse in [AppLanguage.youtubeHl] fetches YouTube's
+     * own translations of the personalized topic chips while the feed and all chip continuations
+     * stay in English (`hl=en`) so parsers and filters keep working.
      */
     suspend fun home(next: String? = null): FeedPage = withContext(Dispatchers.IO) {
-        val body = if (next != null) JSONObject().put("continuation", next) else JSONObject().put("browseId", "FEwhat_to_watch")
-        val root = post("browse", body)
-        val page = parseFeed(root)
-        if (next == null) page.copy(chips = parseHomeChips(root)) else page
+        if (next != null) return@withContext parseFeed(post("browse", JSONObject().put("continuation", next)))
+        val jar = Account.jar
+        val hl = runCatching { AppLanguage.youtubeHl }.getOrDefault("en")
+        if (hl == "en") {
+            val root = post("browse", JSONObject().put("browseId", "FEwhat_to_watch"), jar = jar)
+            return@withContext parseFeed(root).copy(chips = parseHomeChips(root))
+        }
+        coroutineScope {
+            val enJob = async { post("browse", JSONObject().put("browseId", "FEwhat_to_watch"), jar = jar) }
+            val localJob = async {
+                runCatching { post("browse", JSONObject().put("browseId", "FEwhat_to_watch"), jar = jar, hl = hl) }
+                    .onFailure { AppLog.w("Skipii", "home chips ($hl) failed: ${it.message}") }
+                    .getOrNull()
+            }
+            val enRoot = enJob.await()
+            val localRoot = localJob.await()
+            val page = parseFeed(enRoot)
+            val chips = if (localRoot != null) localizedHomeChips(enRoot, localRoot) else parseHomeChips(enRoot)
+            page.copy(chips = chips)
+        }
     }
 
     /**
@@ -403,6 +580,90 @@ object InnerTube {
     suspend fun playlist(id: String, next: String? = null): FeedPage = withContext(Dispatchers.IO) {
         val body = if (next != null) JSONObject().put("continuation", next) else JSONObject().put("browseId", "VL$id")
         parseFeed(postAny("browse", body))
+    }
+
+    /**
+     * The channels [jar]'s Google sign-in can act as: youtube.com's account switcher ("Switch account"). Asked as the
+     * web's channel switcher does; an answer with nothing in it is asked again plainly, then through the older
+     * switcher page, since the request's shape isn't documented anywhere.
+     */
+    fun accountChannels(jar: AccountJar = Account.jar): List<YouTubeChannel> {
+        val asks = listOf(
+            JSONObject().put("requestType", "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER").put("callCircumstance", "SWITCHING_USERS_FULL"),
+            JSONObject(),
+        )
+        var failure: Throwable? = null
+        for (body in asks) {
+            runCatching { parseAccountChannels(post("account/accounts_list", body, jar = jar)) }
+                .onSuccess { if (it.isNotEmpty()) return it }
+                .onFailure { failure = it }
+        }
+        runCatching { parseAccountChannels(accountSwitcherPage(jar)) }
+            .onSuccess { if (it.isNotEmpty()) return it }
+            .onFailure { failure = it }
+        failure?.let { throw it }
+        return emptyList()
+    }
+
+    /** youtube.com/getAccountSwitcherEndpoint: the switcher's older form (")]}'" then the same account items). */
+    private fun accountSwitcherPage(jar: AccountJar): JSONObject {
+        val auth = jar.authorization() ?: throw NotSignedInException()
+        val request = Request.Builder().url("${Account.ORIGIN}/getAccountSwitcherEndpoint")
+            .header("User-Agent", Net.USER_AGENT)
+            .header("Cookie", jar.cookieHeader())
+            .header("Authorization", auth)
+            .header("Origin", Account.ORIGIN)
+            .header("Referer", Account.ORIGIN + "/")
+            .header("X-Youtube-Client-Name", "1")
+            .header("X-Youtube-Client-Version", jar.clientVersion)
+            .apply { jar.identify(this) }
+            .build()
+        Net.client.newCall(request).execute().use { r ->
+            jar.absorbSetCookies(r.headers("Set-Cookie"))
+            if (!r.isSuccessful) throw YouTubeRefusedException(r.code)
+            return JSONObject(r.body?.string().orEmpty().substringAfter('\n').ifBlank { "{}" })
+        }
+    }
+
+    /**
+     * The account switcher's channels: each `accountItem` (or the older `accountItemRenderer`) with its name, handle
+     * and photo; a brand channel's page id from its `pageIdToken` (or the sign-in link's `pageid=`), the Google
+     * account's slot from that link's `authuser=`. Each `accountSectionListRenderer` is one Google account (its header
+     * holds the address). Items that can't be picked (`isDisabled`) are left out.
+     */
+    internal fun parseAccountChannels(root: JSONObject): List<YouTubeChannel> {
+        val out = ArrayList<YouTubeChannel>()
+        fun read(item: JSONObject, google: String?) {
+            if (item.optBoolean("isDisabled")) return
+            val name = item.text("accountName") ?: return
+            var pageId: String? = null
+            var signinUrl: String? = null
+            item.walk { key, obj ->
+                when (key) {
+                    "pageIdToken" -> obj.optString("pageId").ifBlank { null }?.let { pageId = it }
+                    "accountSigninToken" -> obj.optString("signinUrl").ifBlank { null }?.let { signinUrl = it }
+                }
+            }
+            fun param(name: String) = signinUrl?.let { Regex("[?&]$name=([^&]+)").find(it)?.groupValues?.get(1) }
+            if (pageId == null) pageId = param("pageid")
+            val authUser = param("authuser")?.toIntOrNull() ?: 0
+            val handle = item.text("channelHandle") ?: item.text("accountByline")?.takeIf { it.startsWith("@") }
+            val photo = item.optJSONObject("accountPhoto")?.thumbnails()?.lastOrNull()?.let(::absoluteUrl)
+            val channel = YouTubeChannel(name, handle, photo, pageId, authUser, item.optBoolean("isSelected"), google)
+            if (out.none { it.sameAs(channel) }) out += channel
+        }
+        fun readAll(node: JSONObject, google: String?) {
+            node.walk { key, obj -> if (key == "accountItem" || key == "accountItemRenderer") read(obj, google) }
+        }
+        var sections = 0
+        root.walk { key, section ->
+            if (key != "accountSectionListRenderer") return@walk
+            sections++
+            val google = section.optJSONObject("header")?.optJSONObject("googleAccountHeaderRenderer")?.text("email")
+            readAll(section, google)
+        }
+        if (sections == 0) readAll(root, null)
+        return out
     }
 
     suspend fun channels(): List<ChannelRef> = withContext(Dispatchers.IO) {
@@ -755,21 +1016,21 @@ object InnerTube {
     }
 
     /** One video being watched: the tracking URL for its watch-time pings. */
-    class WatchSession(val videoId: String, val watchtimeUrl: String, val cpn: String)
+    class WatchSession(val videoId: String, val watchtimeUrl: String, val cpn: String, val jar: AccountJar)
 
     /**
      * Starts watching [videoId] on the account, as the web player does: fetch the signed-in
      * player response and ping its playback URL, which puts the video in watch history.
      * Returns the session for [pingWatchtime], or null if YouTube gave no tracking URLs.
      */
-    fun startWatch(videoId: String): WatchSession? {
-        val tracking = post("player", JSONObject().put("videoId", videoId)).optJSONObject("playbackTracking") ?: return null
+    fun startWatch(videoId: String, jar: AccountJar = Account.jar): WatchSession? {
+        val tracking = post("player", JSONObject().put("videoId", videoId), jar = jar).optJSONObject("playbackTracking") ?: return null
         val cpn = (1..16).map { CPN_ALPHABET[Random.nextInt(CPN_ALPHABET.length)] }.joinToString("")
         tracking.optJSONObject("videostatsPlaybackUrl")?.optString("baseUrl")?.ifBlank { null }?.let { base ->
-            ping(base, "ver=2&cpn=$cpn")
+            ping(base, "ver=2&cpn=$cpn", jar)
         }
         val watchtime = tracking.optJSONObject("videostatsWatchtimeUrl")?.optString("baseUrl")?.ifBlank { null } ?: return null
-        return WatchSession(videoId, watchtime, cpn)
+        return WatchSession(videoId, watchtime, cpn, jar)
     }
 
     /**
@@ -789,20 +1050,21 @@ object InnerTube {
             append("&state=").append(if (playing) "playing" else "paused")
             append("&rt=").append(rt).append("&rtn=").append(rt).append("&rti=").append(elapsedSec.toInt())
             append("&lact=").append(Random.nextInt(800, 4000))
-            append("&volume=100&muted=0&fs=0&hl=en_US&cr=US&c=WEB&cver=").append(Account.clientVersion())
+            append("&volume=100&muted=0&fs=0&hl=en_US&cr=US&c=WEB&cver=").append(session.jar.clientVersion)
             if (final) append("&final=1")
         }
-        ping(session.watchtimeUrl, query)
+        ping(session.watchtimeUrl, query, session.jar)
     }
 
-    private fun ping(base: String, query: String) {
+    private fun ping(base: String, query: String, jar: AccountJar) {
         val request = Request.Builder().url(base + (if ('?' in base) "&" else "?") + query)
             .header("User-Agent", Net.USER_AGENT)
-            .header("Cookie", Account.cookieHeader())
+            .header("Cookie", jar.cookieHeader())
             .header("Referer", Account.ORIGIN + "/")
+            .apply { jar.identify(this) }
             .build()
         Net.client.newCall(request).execute().use { r ->
-            Account.absorbSetCookies(r.headers("Set-Cookie"))
+            jar.absorbSetCookies(r.headers("Set-Cookie"))
             if (!r.isSuccessful) throw IOException("stats ping ${r.code}")
         }
     }
@@ -870,11 +1132,40 @@ object InnerTube {
      * nothing by continuation (a drop-down, a link elsewhere) are left out, and so are
      * [SKIPPED_CHIPS]. YouTube is always asked in English, so the titles are stable keys.
      */
-    internal fun parseHomeChips(root: JSONObject): List<FeedChip> {
+    internal fun parseHomeChips(root: JSONObject): List<FeedChip> =
+        parseHomeChipsRaw(root).filterNot { isSkippedChipTitle(it.title) }
+
+    /**
+     * Merges Home chips from an English response ([enRoot]) and a localized one ([localRoot]):
+     * keeps [localRoot]'s translated chip titles (falling back to [enRoot] if [localRoot] had
+     * none), drops [SKIPPED_CHIPS] by matching their language-independent token keys (plus
+     * [LIVE_CHIP_KEY] when live streams are off), and prefers [enRoot]'s matching token when both
+     * responses carried the chip so tapping it reads from the same feed snapshot.
+     */
+    internal fun localizedHomeChips(enRoot: JSONObject, localRoot: JSONObject): List<FeedChip> {
+        val enRaw = parseHomeChipsRaw(enRoot)
+        val localRaw = parseHomeChipsRaw(localRoot)
+        val enFiltered = enRaw.filterNot { isSkippedChipTitle(it.title) }
+        if (localRaw.isEmpty()) return enFiltered
+
+        val skippedKeys = enRaw.filter { isSkippedChipTitle(it.title) }.mapNotNull { chipKey(it.token) }.toSet()
+        val enTokens = enFiltered.mapNotNull { c -> chipKey(c.token)?.let { it to c.token } }.toMap()
+
+        val out = localRaw.mapNotNull { chip ->
+            if (isSkippedChipTitle(chip.title)) return@mapNotNull null
+            val key = chipKey(chip.token)
+            if (key != null && key in skippedKeys) return@mapNotNull null
+            if (!LiveSetting.show && key == LIVE_CHIP_KEY) return@mapNotNull null
+            val token = if (chip.token == null) null else (key?.let(enTokens::get) ?: chip.token)
+            FeedChip(chip.title, token)
+        }
+        return out.ifEmpty { enFiltered }
+    }
+
+    private fun parseHomeChipsRaw(root: JSONObject): List<FeedChip> {
         val out = mutableListOf<FeedChip>()
         fun add(title: String?, selected: Boolean, token: String?) {
             val name = title?.trim()?.ifBlank { null } ?: return
-            if (SKIPPED_CHIPS.any { it.equals(name, ignoreCase = true) }) return
             if (out.any { it.title == name }) return
             when {
                 selected -> out += FeedChip(name, null)
@@ -896,6 +1187,94 @@ object InnerTube {
         }
         return out
     }
+
+    private fun isSkippedChipTitle(title: String) = SKIPPED_CHIPS.any { it.equals(title, ignoreCase = true) }
+
+    /**
+     * Language-independent identity of a Home chip continuation token: built-in categories carry a
+     * numeric filter id (`kind:4` = Live, `kind:15` = Music, `kind:1` = Recently uploaded…), while
+     * personalized topics carry a Knowledge Graph MID (`mid:/m/05bt6j`…). Null for the selected
+     * chip or unrecognized tokens.
+     */
+    internal fun chipKey(token: String?): String? {
+        if (token.isNullOrBlank()) return null
+        val outer = decodeTokenBase64(token)?.let(::protoFields) ?: return null
+        for ((_, wt, v) in outer) {
+            if (wt != 2) continue
+            val level2 = protoFields(v as ByteArray)
+            val innerB64 = level2.firstOrNull { it.first == 3 && it.second == 2 }?.third as? ByteArray ?: continue
+            val inner = decodeTokenBase64(String(innerB64, Charsets.US_ASCII))?.let(::protoFields) ?: continue
+            val filter = inner.firstOrNull { it.first == 49 && it.second == 2 }?.third as? ByteArray ?: continue
+            val chipB64 = protoFields(filter).firstOrNull { it.first == 6 && it.second == 2 }?.third as? ByteArray ?: continue
+            val chip = decodeTokenBase64(String(chipB64, Charsets.US_ASCII))?.let(::protoFields) ?: continue
+            for ((cfn, cwt, cv) in chip) {
+                if (cfn == 1 && cwt == 2) {
+                    val mid = protoFields(cv as ByteArray).firstOrNull { it.first == 1 && it.second == 2 }?.third as? ByteArray
+                    if (mid != null) return "mid:${String(mid, Charsets.UTF_8)}"
+                }
+                if (cfn == 2 && cwt == 2) {
+                    val kind = protoFields(cv as ByteArray).firstOrNull { it.first == 1 && it.second == 0 }?.third as? Long
+                    if (kind != null) return "kind:$kind"
+                }
+            }
+            // Any other identifying field (excluding field 3 = localized text, field 9 = bar index).
+            val other = chip.firstOrNull { it.first != 3 && it.first != 9 }
+            if (other != null) {
+                val repr = when (val o = other.third) {
+                    is ByteArray -> o.joinToString("") { "%02x".format(it) }
+                    else -> o.toString()
+                }
+                return "f${other.first}:$repr"
+            }
+        }
+        return null
+    }
+
+    private fun decodeTokenBase64(raw: String): ByteArray? = runCatching {
+        val s = raw.replace("%2B", "+", ignoreCase = true)
+            .replace("%2F", "/", ignoreCase = true)
+            .replace("%3D", "=", ignoreCase = true)
+            .replace('-', '+')
+            .replace('_', '/')
+            .trimEnd('=')
+        val padded = s + "=".repeat((4 - s.length % 4) % 4)
+        java.util.Base64.getDecoder().decode(padded)
+    }.getOrNull()
+
+    private fun protoFields(bytes: ByteArray): List<Triple<Int, Int, Any>> {
+        val out = mutableListOf<Triple<Int, Int, Any>>()
+        var i = 0
+        fun varint(): Long? {
+            var v = 0L; var shift = 0
+            while (i < bytes.size && shift < 64) {
+                val b = bytes[i++].toInt() and 0xff
+                v = v or ((b and 0x7f).toLong() shl shift)
+                if ((b and 0x80) == 0) return v
+                shift += 7
+            }
+            return null
+        }
+        while (i < bytes.size) {
+            val tag = varint() ?: break
+            val field = (tag ushr 3).toInt()
+            when ((tag and 7L).toInt()) {
+                0 -> out += Triple(field, 0, varint() ?: break)
+                1 -> { if (i + 8 > bytes.size) break; i += 8 }
+                2 -> {
+                    val len = varint()?.toInt() ?: break
+                    if (len < 0 || i + len > bytes.size) break
+                    out += Triple(field, 2, bytes.copyOfRange(i, i + len))
+                    i += len
+                }
+                5 -> { if (i + 4 > bytes.size) break; i += 4 }
+                else -> break
+            }
+        }
+        return out
+    }
+
+    /** Built-in filter id of YouTube's "Live" Home chip (language-independent). */
+    private const val LIVE_CHIP_KEY = "kind:4"
 
     /**
      * Home chips Skipii can't fill: "Your custom feed" is a prompt box with no videos (Derek,

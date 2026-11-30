@@ -52,7 +52,7 @@ object LiveSetting {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         show = prefs?.getBoolean(KEY, true) ?: true
     }
 

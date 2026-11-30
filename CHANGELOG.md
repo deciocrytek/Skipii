@@ -10,6 +10,21 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+### New
+- **Two (or more) people, one phone.** Everyone can have their own Skipii: their own Google account, Home, history, place in each video, searches, queue, bells, muted words, theme, speed and captions. **Hold your picture** at the top right and slide onto a face to switch, or tap **Add** to add someone (with a Google account, or without one). Skipii always opens as whoever used it last. Someone signed in with Google is named after their YouTube channel; only people without an account get a name you type. The video that was playing pauses and stays with its owner; the other person gets their own mini-player back. Downloads stay shared. (Asked for by CaptechOmar, GitHub #103.)
+- **All the YouTube channels on your Google account.** If your Google account runs more than one YouTube channel (brand channels), Skipii asks which one after you sign in, and **Settings › People › Switch channel** changes it any time. Each channel can also be its own person: **Add › Another channel of …** adds one without signing in again.
+- **A tip when the second person arrives:** the first time someone else is added, Skipii points at your picture and shows that holding it switches people.
+- **Guest.** Watch without signing anyone in: nothing reaches anyone's account, so nobody's recommendations change, and everything from the visit (searches, places in videos) is forgotten when you tap **Leave**. Guest Home starts with search and topics, then **Top on YouTube**: what's big on YouTube right now (the top music videos, sports highlights, trending gaming, top news stories and podcasts), so there's something to watch straight away. (Guest was BaooRaami's idea, GitHub #103.)
+- **Lock a person.** In **Settings › People**, tap someone and turn on **Lock**: switching to them then needs the phone's fingerprint or screen lock.
+- **New-video notifications for everyone's bells,** each saying who it's for. Tapping one switches to that person and plays it. **Settings › People** can limit them to whoever is using Skipii.
+
+### Improved
+- **Videos use less battery.** On Android 13 and newer, the phone's display hardware now shows the video itself, so Skipii redraws the screen several times less often while a video plays and uses noticeably less of the processor. Nothing looks different. Built from Bhupendra Sharma's (@BhupendraSharma-eng) pull request #106 — thank you!
+
+### Fixed
+- **Home's topic bar now follows your language.** Categories at the top of Home (**All**, **Music**, **Podcasts**, and your personal topics) were still shown in English in other languages; they now match the language set in **Settings › Language**.
+
+
 ## 0.6.9
 
 ### New

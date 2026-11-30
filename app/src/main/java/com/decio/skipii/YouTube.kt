@@ -201,6 +201,19 @@ object YouTube {
     }
 
     /**
+     * One of YouTube's trending lists ("trending_gaming", "trending_podcasts_episodes"; [TopVideos]), as YouTube
+     * shows them in the US (the app asks YouTube in English / US everywhere). The plain "Trending" page is gone
+     * (YouTube removed it in 2025: "Could not get Now or Videos trending tab").
+     */
+    suspend fun kiosk(id: String): List<VideoItem> = withContext(Dispatchers.IO) {
+        val extractor = service.kioskList.getExtractorById(id, null)
+        extractor.forceContentCountry(org.schabi.newpipe.extractor.localization.ContentCountry("US"))
+        extractor.forceLocalization(org.schabi.newpipe.extractor.localization.Localization("en", "US"))
+        extractor.fetchPage()
+        extractor.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() }
+    }
+
+    /**
      * [wait] false: no quiet retries through a bot check ([BotCheck.withoutWaiting]) — Shorts
      * would rather move on than hold a short on a spinner for up to half a minute.
      */
@@ -561,7 +574,7 @@ object QualityPreference {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         height = prefs?.getInt(KEY, 0)?.takeIf { it > 0 }
         // Saved before qualities were named by the short side ("1920p" from an upright video's best): Auto again, once.
         if (prefs?.getBoolean(KEY_SHORT_SIDE, false) != true) {

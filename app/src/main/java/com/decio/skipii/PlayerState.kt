@@ -192,6 +192,14 @@ class PlayerState(private val scope: CoroutineScope) {
         private set
     /** Only once video is wanted again: going into audio only, the last frame stays as the audio stage fades over it. */
     val hidesStaleVideo: Boolean get() = videoStale && !AudioOnly.enabled
+    /**
+     * Whether the thumbnail is drawn OVER the picture. A SurfaceView (Android 13+, VideoSurface.kt) can't be faded
+     * and shows black until it has a frame, so it's covered until this video's first frame (a restored, unprepared
+     * video never has one) and until a moved surface has one again (an ended video never redraws), while the old
+     * frame is stale, and for a sound-only download.
+     */
+    val coversPicture: Boolean get() = hidesStaleVideo || audioOnlyDownload ||
+        (VideoViews.surfaceView && current != null && (!firstFrameRendered || !VideoFrames.surfaceHasFrame))
 
     /**
      * The open video plays from a sound-only download (Downloads.kt): no frame ever comes, so the picture stays
@@ -1202,6 +1210,7 @@ class PlayerState(private val scope: CoroutineScope) {
         override fun onRenderedFirstFrame() {
             AppLog.i("SkipiiTime", "first frame +${android.os.SystemClock.elapsedRealtime() - openedAt}ms")
             firstFrameRendered = true
+            VideoFrames.surfaceHasFrame = true
             videoStale = false
         }
 
@@ -1284,12 +1293,26 @@ fun rememberPlayerState(): PlayerState {
             state.controller = null
         }
     }
-    // Position isn't evented; poll it only while something is actually playing. A live stream paused still falls
-    // behind the edge, once a second.
-    LaunchedEffect(state.isPlaying, state.isLive) {
+    // Position isn't evented; poll it only while something is actually playing and the window is on screen
+    // (STARTED: picture-in-picture and split screen count). A live stream paused still falls behind the edge,
+    // once a second. (PR #106: nothing reads it off screen; the service keeps its own clock.)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var uiStarted by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            uiStarted = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(state.isPlaying, state.isLive, uiStarted) {
+        if (!uiStarted) return@LaunchedEffect
+        state.syncFromPlayer()
         while (isActive && (state.isPlaying || state.isLive)) {
-            state.syncFromPlayer()
             delay(if (state.upNextCountdown != null) 80 else if (state.isPlaying) 250 else 1_000)
+            state.syncFromPlayer()
         }
     }
     return state

@@ -226,7 +226,7 @@ object ShortsSetting {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         enabled = prefs?.getBoolean(KEY, true) != false
     }
 

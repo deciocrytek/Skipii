@@ -457,8 +457,11 @@ object ThemeSettings {
         private set
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).also { prefs = it }
-        seed = p.getString("seed", null) ?: if (wallpaperAvailable) null else SEED_CREAM_ROSE
+        val p = People.prefs(context, "appearance").also { prefs = it }
+        // "#6B6B73" (Tinted, 0.6.11) and "#5B6470" (Spotlight, 0.6.13) were removed: back to the default theme.
+        seed = p.getString("seed", null)?.takeUnless {
+            it.equals("#6B6B73", ignoreCase = true) || it.equals("#5B6470", ignoreCase = true)
+        } ?: if (wallpaperAvailable) null else SEED_CREAM_ROSE
         val saved = p.getString("mode", "system") ?: "system"
         amoled = p.getBoolean("amoled", saved == "amoled")
         mode = if (saved == "amoled") "dark" else saved

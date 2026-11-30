@@ -7,7 +7,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
 
 ## Binding product decisions
 - Pure player: no upload/Create button. Tabs: Home / Subscriptions / Shorts / Search / Library (Shorts since 0.5.50).
-- Google sign-in (decided 2026-10-04, superseding "no account"): WebView on Google's own page,
+- Google sign-in (decided 2026-10-04, superseding "no account"; brand channels picked per person since 0.6.11): WebView on Google's own page,
   youtube.com cookies kept AES-GCM encrypted (Keystore). **Full sync** chosen by Derek: reads
   home/subscriptions/history/playlists AND writes likes, subscribes, Watch later, watch history.
   The account-suspension risk was explained; the in-app warning was REMOVED at Derek's request (2026-11-02, 0.5.83):
@@ -565,7 +565,11 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   named in itself). Android 13+ = the system per-app language (`LocaleManager`, `res/xml/locales_config.xml`, also in Settings ›
   Apps › Skipii › Language; Android recreates the window); below = prefs "language" + `attachBaseContext` wrap + `recreate()`.
   YouTube is ALWAYS asked in English (`hl=en`): parsers, the movie / members-only filters and bot-check detection read its
-  English words; only Google's sign-in page follows the app (`AppLanguage.webTag`). Skipii translates at DISPLAY: `formatCount`
+  English words; Google's sign-in page follows the app (`AppLanguage.webTag`), and outside English `InnerTube.home(null)` runs
+  a parallel `FEwhat_to_watch` browse in `AppLanguage.youtubeHl` (bare tag, since InnerTube 400s on some region tags like
+  `ar-SA`) to get YouTube's own localized Home category/topic chip labels (`localizedHomeChips`, matched by token protobuf
+  `chipKey` so skipped chips like `Live`/`kind:4` and `Your custom feed` stay dropped while feeds and chip continuations stay
+  `hl=en`). Skipii translates at DISPLAY: `formatCount`
   (suffixes from count_thousands…, the language's decimal mark, Latin digits; Japanese 万/億 via bool count_in_ten_thousands),
   `viewsLine` / `subscribersLine` (plurals by `compactQuantity`: a compacted count stands in as 1,000 / 1,000,000 so the noun
   agrees with "1,2 M" — French/Spanish "de", Russian "просмотров"), `displayAge` (YouTube's English "3 days ago" → ICU
@@ -1216,6 +1220,108 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   for fractions; counts "1,2 tys." / "mln" / "mld"), `Choice("pl", "Polski")` after Italian, `locales_config.xml`. Language
   names keep the app's capital first letter ("Gdy język to nie Polski"), as in the other languages. Verified on skipii_qa
   (release): Home, Settings, the Language list, playback in Polish. NOT verified: every Polish string on screen.
+- 0.6.10 people (2026-11-29, GitHub #103 + its guest-mode comment; Derek picked Claude's option A "Profiles" in
+  `docs/design/accounts-claude.html` over Neon's `accounts-neon.html`). People.kt + PeopleUi.kt. A `Person` (id, name, colour,
+  Google name / photo / handle copied from their account, `locked`) per person; `People` (prefs "people", shared) holds the list,
+  `activeId`, `notifyEveryone`, `generation` (0.6.11: `askOnOpen` gone, `holdTipDue`). EVERY per-person store
+  opens its SharedPreferences through `People.prefs(context, name)`: `People.PerPerson` = account (SecureStore), appearance,
+  playback, captions, sponsorblock, bells, feed, sub_groups, search, resume, session, watched, recent, library. The first person
+  (`MAIN`) keeps the old file names (no migration); others are `p_<id>_<name>`. Shared: downloads, language, update, crashes,
+  live_reminders, people. A new per-person store must go through `People.prefs`, be listed in `PerPerson`, re-read in
+  `People.reloadStores`, and its `init` must CLEAR its in-memory state first (inits run again on every switch). Switch
+  (`People.switchTo`, main thread, from `PeopleUi.switchingTo` under a 160 ms cover): `PlaybackService.handOver()` pauses, saves the
+  spot + last watch ping for the person watching, empties the player with `SessionSaver.hold` (held until the player has items again:
+  the engine reports the emptied player once more a moment later, which wiped the next person's session) and bumps `handOvers`
+  (an `onAddMediaItems` lookup started before it fails = dropped, so the last person's restore can't land in the next one's
+  player); then stores reload and `generation++`: MainActivity keys `SkipiiApp()` on it, so every page / feed / PlayerState starts
+  over and the new PlayerState restores the new person's own session. Account: each person's session is an `AccountJar` (cookies, client version, visitor id); `InnerTube.post`
+  and the watch pings keep the jar they STARTED with (`WatchSession.jar`), so a late answer never merges one person's rotated
+  cookies into another's or reports their watch time on the wrong account (`PeopleTest`). Guest (`GUEST`): a person whose files are
+  emptied on the way in and out (and at start if the app died in guest); signed out; sign-in is refused (`signIn` in SkipiiApp);
+  Home = `GuestHome` (strip with Leave, search, topic chips that run a search, Top on YouTube since 0.6.14), Subscriptions / Library =
+  `GuestNotHere`. UI: header avatar = `PersonAvatar` (Google picture, else initial on `PersonColors`; guest glyph `GuestGlyph`); tap =
+  Settings, HOLD = `PeoplePicker` card (`personHold`: the hold's finger is tracked on the Initial pass, lifting over a face picks it;
+  faces report `boundsInRoot`); "Now watching as …" note; `AddPersonSheet` (name, colour, Google or no account; with Google the new window
+  opens sign-in via `PeopleUi.signInNext`). Settings › People (was Account; `SettingsPage.Account` kept as the enum): everyone, Guest,
+  Add, the active person's Google account, what's kept per person, whose notifications; a row opens `PersonSheet`
+  (rename, colour, switch, sign out of Google even when not active via `People.signOutOf`, lock, remove with a second tap). Lock =
+  the phone's own (`PersonLock`: BiometricPrompt BIOMETRIC_WEAK | DEVICE_CREDENTIAL on 11+, device credential on 9–10, the
+  keyguard page on 8; needs USE_BIOMETRIC in the manifest — without it authenticate() crashed); asked to switch to, (un)lock or
+  remove a locked person; unavailable without a screen lock. NewVideos checks every person's bells (`Bells.readSaved` for the ones
+  not active; the Subscriptions-feed fallback only for the active person), subText "For Sara", EXTRA_PERSON → `NewVideos.openingFor`
+  → the window switches first (lock asked), then the new window opens the video. Strings `strings_people.xml` (14 languages). Test
+  on skipii_qa: a screen lock for the lock (`adb shell locksettings set-pin 1234`, clear with `locksettings clear --old 1234`; the
+  prompt screenshots black), a notification tap = `am start … --es com.skipii.video.id <id> --es com.skipii.video.person <person id>`
+  (no spaces in extras: one breaks the rest). Verified on skipii_qa (debug; release: switch + playback): add, hold-slide switch, switch
+  mid-video (spot + session kept for both, across force-stop), guest in/out (files emptied), topics, People page, rename, lock with
+  PIN / cancel, notification for the other person. NOT verified: two real Google accounts (no account here), the notification worker
+  for a non-active person's bells, a real fingerprint, TV / wide windows on screen.
+- 0.6.11 people, round 2 (2026-11-29, Derek). NO "Who's watching?" on opening (removed whole: `WhosWatching`, `askOnOpen`, its
+  Settings row, PlayerState's `restoreAfterPick`; an old "ask_on_open" pref is dropped on the next write): Skipii always opens as
+  whoever used it last. Names: a Google person is called what their channel is called (`Person.displayName` = googleName first,
+  `Person.google`) and has no name field (`PersonSheet` shows name + colour only when `nameable`: no Google); `AddPersonSheet` is
+  steps (`AddStep`): Choose (Sign in with Google · Another channel of <Google account> per Google account on the phone · Continue
+  without an account) → NoAccount (name + colour, Add needs a name) / Channels. Brand channels (Derek: "only the primary account is
+  going through"): `InnerTube.accountChannels` asks `account/accounts_list` (requestType ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER,
+  then a plain body, then the old `/getAccountSwitcherEndpoint`), `parseAccountChannels` reads each `accountItem` /
+  `accountItemRenderer` (name, `channelHandle` / @byline, photo, `pageIdToken.pageId` or the signinUrl's `pageid=`, `authuser=`,
+  `isSelected`; per `accountSectionListRenderer`, the header's email = `googleAccount`; disabled ones dropped) → `YouTubeChannel`.
+  `AccountJar.pageId` / `authUser` (SecureStore keys page_id / auth_user) go on every signed-in request: `X-Goog-PageId` +
+  `X-Goog-AuthUser` (`identify`, also the watch pings) and `context.user.onBehalfOfUser` (InnerTube.post). `completeSignIn` returns
+  the channels and writes down whichever was selected; with 2+ `SignInScreen` shows "Which channel?" (`ChannelChooser`, Keep <name>).
+  Changing channel (`ChannelSheet`: Settings › People's Switch channel pill and the person sheet) = `PeopleUi.channelTo` →
+  PeopleLayer's cover → `Account.useChannel` (identity + profile written, bells + the Subscriptions row cleared) → `People.reopen()`
+  (stores reloaded, `generation++`, the video plays on). Add › Another channel = `People.addChannel` → `Account.copySession` (cookies,
+  client version, visitor copied to the new person's store, acting as that channel; no second sign-in; each copy rotates its own
+  cookies from then on). Channels someone on the phone already is (`People.usingChannel`, by pageId + Google address) are dimmed
+  "On this phone as X". Hold tip (Derek: tell new users once, as the second person arrives): `People.holdTipDue` set when the list goes
+  1 → 2 and prefs "people" `hold_tip_seen` isn't; `HoldTip` (PeopleUi) = a breathing primary ring on the header picture
+  (`PeoplePicker.avatar`, reported by `personHold`, cleared when that header leaves) + an inverse-surface card under it with Got it;
+  placed by SkipiiApp only while a page header is what shows (not over sign-in, Settings, the player, Shorts, channel / playlist /
+  history / downloads, a switch); a hold opening the card counts as seen; not on TV. Tested by `PeopleTest` (accounts_list.json is
+  HAND-WRITTEN in the switcher's shape, no account capture; headers; names). Verified on skipii_live (debug): add sheet steps, no-account
+  name step, tip after the switch, Got it + force-stop = opens as the last person with no picker and no tip, hold card. NOT verified
+  (no Google account on any emulator): the accounts_list request shape and answer, brand channels acting through X-Goog-PageId
+  (feeds, likes, subscribes, history pings), the sign-in channel picker, copied sessions staying signed in side by side.
+- 0.6.11 video surface (2026-11-29, Derek: "implement as much of the PR as we can", GitHub #106 by
+  BhupendraSharma-eng, merged by hand into the uncommitted tree).
+  Android 13+: the main video is a SurfaceView (`VideoViews.surfaceView`, VideoSurface.kt): the display hardware shows the frames
+  (an HWC overlay), measured on skipii_qa 4–5× fewer app frames while playing (382 → 82 per 20 s) and roughly half the app CPU.
+  Android 12 and older keep the old TextureView + `SharedVideoTexture` (Derek): SurfaceView corners / scale / fades follow the
+  morph reliably only from 13. Debug builds: `adb shell setprop debug.skipii.texture 1` + restart = the TextureView path on any
+  Android (back: `0`). SurfaceView rules learned: (1) moving it detaches it and destroys its surface, so `surfaceCreated` sets the
+  player's surface again and `surfaceDestroyed` clears it on the engine itself (`PlaybackService.clearVideoSurfaceSync`, same
+  process) before returning; (2) it shows BLACK until it has a frame and can't be faded, so `PlayerState.coversPicture` lays the
+  thumbnail OVER it until this video's first frame, until a new surface has one (`VideoFrames.surfaceHasFrame`, an ended video
+  never redraws), while stale, and for a sound-only download (the restored mini-player was a black box); (3) moved by
+  movableContentOf WITHOUT leaving the window (window rebuilt with the player open: dark mode switch, fold), it kept the size its
+  surface was made at and drew in a mini-player-sized box in the stage's corner: an OnLayoutChangeListener calls
+  `holder.setFixedSize(view size)` on every size change; (4) audio only = INVISIBLE (destroys the surface). The main player no
+  longer shifts its clock by `AvSync` (`SyncedRenderersFactory(shifted = false)`; a SurfaceView honours frame times, and below
+  13 AvSync can't measure): AvSync's offset is the Shorts TextureViews' only, it used to leak into the main player after Shorts.
+  Also from the PR: position polling only while the window is STARTED, `BarProgress` / `MiniDetails` / hidden overlay stop
+  recomposing every 250 ms. A "Tinted" theme built on it (the open player wearing the scene's colours; option B of
+  `docs/design/ambient-glow.html`) shipped in the 0.6.11 Drive APK and was REMOVED the same day (Derek: wants one that's alive
+  everywhere, Home included; new round `docs/design/alive-themes-claude.html` / `-neon.html`). Its stored seed "#6B6B73" falls back
+  to the default theme (`ThemeSettings.init`). Lessons kept for a successor: read colours from the smallest STORYBOARD level
+  (free; PixelCopy of the SurfaceView cost ~20 points of emulator CPU, a copy stalled up to 0.5 s), and every MaterialTheme
+  colour-scheme change recomposes the whole subtree (static local): step a fade (10 steps) and rest ≥ 4 s between changes.
+  Verified on skipii_qa (debug + release, Android 16): YouTube playback ("adaptive video … + audio itag 140"), minimize / expand /
+  paused moves / ended, fullscreen, audio only round trip, dark ↔ light window rebuilds mid-video, forced TextureView path
+  (playback, mini). NOT verified: a real Android 12-or-older phone
+  (no such AVD fits on the Mac's disk), Derek's Pixel (feel, battery), PiP and Shorts on the SurfaceView path on screen, TV.
+- 0.6.13 Spotlight (2026-11-29): REMOVED at Derek's request the same day (was option B of `docs/design/alive-themes-claude.html`).
+  Its stored seed "#5B6470" falls back to the default theme (`ThemeSettings.init`).
+- 0.6.14 guest Home "Top on YouTube" (2026-11-29, Derek's 8076.png: guest should show top YouTube videos; the Shorts card
+  there is gone). `TopVideos` (TopVideos.kt) → `LibraryData.top` → `GuestHome` = `FeedList` with the strip / search / topics as
+  its header and a "Top on YouTube" heading (`people_guest_top`). YouTube's Trending page is GONE (NewPipe's "Trending" kiosk:
+  "Could not get Now or Videos trending tab"); its trending_music / trending_movies_and_shows kiosks came back EMPTY; a fresh
+  visitor gets no Home. What answers anonymously (probed 2026-11-29): the "Top 100 Music Videos United States" chart playlist
+  (PL4fGSI1pDJn69On1f-8NAvX_CYlx7QyZc, from the Music topic page UC-9-kyTW8ZkZNDHQJ6FgpwQ's Top Charts shelf; that page's own
+  videos are rising artists), the Sports (UCEgdi0XIXXZ-qJOFPf4JSKw) and News (UCYfdidRxbB8Qhf0Nx7ioOYw) topic pages, and the
+  trending_gaming / trending_podcasts_episodes kiosks (`YouTube.kiosk`, forced US / en). Fetched in parallel, 30 per source,
+  dealt in turn (`deal`), no live / upcoming / ≤60 s videos; one page (pull to refresh reloads); all failing = the list's error.
+  Logs "top videos: <source> N". Verified on skipii_qa (debug + release): all five sources, the feed under the topics.
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)
@@ -1308,6 +1414,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
 - `PlaybackModes.kt` (`PlaybackSpeed`, `AudioOnly`) and `SpeedPanel.kt` (speed/audio buttons, ruler panel, `SpeedHaptics`).
 - `Sheets.kt` — long-press options, queue card + sheet (`QueueReorder`), SponsorBlock settings.
 - `Swipe.kt` — `SwipeVideo`: swipe right to queue / left to remove on every video card and row, `LocalQueueAdd`.
+- `People.kt` (`People`, `Person`, per-person files, switching, `PersonLock`) and `PeopleUi.kt` (hold card, hold tip, guest Home, add / channel / person sheets).
 - `SecureStore.kt` (Keystore AES-GCM prefs), `SignIn.kt` (WebView sign-in, header account button),
   `Settings.kt` (the Settings page: folding title, search, quick toggles, categories),
   `Feeds.kt` (`FeedState` paging, `LibraryData`, `FeedList`).
@@ -1331,6 +1438,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
 - `PlayerBar.kt` — the open player's bar: `PlayerBarState`, tools dome, quality list, scrub track, gestures.
 - `UiKit.kt` — header, cards, expressive shapes (`CookieShape`), formatting.
 - `AvSync.kt` — TextureView lip-sync measurement + `SyncedRenderersFactory`.
+- `VideoSurface.kt` — the main video view (`VideoViews`: SurfaceView on 13+, TextureView + `SharedVideoTexture` below), `VideoFrames` (whether the SurfaceView has a frame).
 - `Language.kt` — `AppLanguage` (phone's or picked language, per-app locale), `str()` / `plural()` for code outside a composition.
 - `Theme.kt` (wallpaper color, seed fallback), `Motion.kt` (curves, `pressable`), `Net.kt`.
 

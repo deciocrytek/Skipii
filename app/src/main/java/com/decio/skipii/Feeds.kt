@@ -265,6 +265,9 @@ class FeedState(
     }
 }
 
+/** The Library's kept channel row (per person, People.PerPerson). */
+internal const val CHANNELS_PREFS = "library"
+
 /**
  * Everything the signed-in tabs show, kept above the tab switcher so it survives tab changes.
  * Subscriptions and its channel row are read ahead in the background once Home is in
@@ -276,7 +279,9 @@ class LibraryData(scope: CoroutineScope, context: Context) {
     val home = FeedState(scope, prefetchTop = 2, freshOnRefresh = true) { InnerTube.home(it) }
     val subscriptions = FeedState(scope, prefetchTop = 2) { InnerTube.subscriptionsFeed(it) }
     val history = FeedState(scope) { InnerTube.history(it) }
-    private val prefs = context.getSharedPreferences(CHANNELS_PREFS, Context.MODE_PRIVATE)
+    /** "Top on YouTube" (guest Home, [TopVideos]): one page, no account. */
+    val top = FeedState(scope, prefetchTop = 2) { TopVideos.load() }
+    private val prefs = People.prefs(context, CHANNELS_PREFS)
     var channels by mutableStateOf(readChannels())
         private set
     var playlists by mutableStateOf<List<PlaylistRef>>(emptyList())
@@ -350,7 +355,6 @@ class LibraryData(scope: CoroutineScope, context: Context) {
     }
 
     private companion object {
-        const val CHANNELS_PREFS = "library"
         const val KEY_CHANNELS = "channels"
         const val WARM_UP_WAIT_MS = 6_000L
         /** A Subscriptions page read ahead this long before the tab is first opened is read again. */
@@ -472,6 +476,12 @@ private object ExtraCell
 object Dismissed {
     private val videos = mutableStateMapOf<String, Unit>()
     private val channels = mutableStateMapOf<String, Unit>()
+
+    /** Another person is using Skipii (People.switchTo): what the last one hid isn't hidden for them. */
+    fun clear() {
+        videos.clear()
+        channels.clear()
+    }
 
     fun hides(video: VideoItem) = video.id in videos || (video.channelUrl?.let { it in channels } == true)
 

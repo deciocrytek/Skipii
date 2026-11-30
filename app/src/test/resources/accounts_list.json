@@ -1,0 +1,23 @@
+{"actions":[{"getMultiPageMenuAction":{"menu":{"multiPageMenuRenderer":{"sections":[{"accountSectionListRenderer":{
+ "contents":[{"accountItemSectionRenderer":{"contents":[
+  {"accountItem":{"accountName":{"simpleText":"Sam Example"},"accountPhoto":{"thumbnails":[{"url":"https://yt3.ggpht.com/a=s48","width":48},{"url":"https://yt3.ggpht.com/a=s88","width":88}]},
+   "isSelected":true,"isDisabled":false,"hasChannel":true,
+   "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[
+     {"accountStateToken":{"hasChannel":true,"isMerged":false,"obfuscatedGaiaId":"111"}},
+     {"accountSigninToken":{"signinUrl":"/signin?action_handle_signin=true&authuser=0&next=%2F"}},
+     {"datasyncIdToken":{"datasyncIdToken":"111||"}}]}},
+   "channelHandle":{"simpleText":"@samexample"}}},
+  {"accountItem":{"accountName":{"simpleText":"Sam's Cooking"},"accountPhoto":{"thumbnails":[{"url":"//yt3.ggpht.com/b=s88"}]},
+   "isSelected":false,"hasChannel":true,
+   "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[
+     {"accountStateToken":{"hasChannel":true,"obfuscatedGaiaId":"111"}},
+     {"pageIdToken":{"pageId":"222333"}},
+     {"datasyncIdToken":{"datasyncIdToken":"222333||111"}}]}},
+   "accountByline":{"simpleText":"@samscooking"}}},
+  {"accountItem":{"accountName":{"simpleText":"Old Brand"},"isSelected":false,
+   "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[
+     {"accountSigninToken":{"signinUrl":"https://www.youtube.com/signin?action_handle_signin=true&authuser=0&pageid=444555&next=%2F"}}]}}}},
+  {"accountItem":{"accountName":{"simpleText":"Suspended"},"isDisabled":true,
+   "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"999"}}]}}}}
+ ]}}],
+ "header":{"googleAccountHeaderRenderer":{"name":{"simpleText":"Sam Example"},"email":{"simpleText":"sam@example.com"}}}}}]}}}}]}

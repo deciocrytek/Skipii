@@ -22,7 +22,8 @@ import java.util.Locale
  *
  * YouTube is always asked in English (`hl=en`): the parsers, the movie / members-only filters and the
  * bot-check detection read its English words. Skipii shows everything in the app's language itself
- * ([formatCount], [displayAge], [plural]); the sign-in page follows the app's language ([webTag]).
+ * ([formatCount], [displayAge], [plural]); the sign-in page follows the app's language ([webTag]),
+ * and Home's personalized category chips fetch localized labels in [youtubeHl].
  */
 object AppLanguage {
     /** A language Skipii is translated into, named in its own language so it can be found from any other. */
@@ -100,6 +101,14 @@ object AppLanguage {
 
     /** The tag for web pages a person reads (Google's sign-in page), never for anything Skipii parses. */
     val webTag: String get() = locale.toLanguageTag()
+
+    /**
+     * YouTube's `hl` code for the app's language ("en", "pl", "id"…), always a bare tag from [choices]
+     * (InnerTube rejects some region tags like "ar-SA" with HTTP 400). Unsupported phone languages
+     * fall back to "en", matching the app's own strings.
+     */
+    val youtubeHl: String
+        get() = choices.firstOrNull { Locale.forLanguageTag(it.tag).language == locale.language }?.tag ?: "en"
 
     /** Resources in the app's language, for code with no composition (services, workers, state objects). */
     val resources: Resources get() = pickedResources ?: app.resources

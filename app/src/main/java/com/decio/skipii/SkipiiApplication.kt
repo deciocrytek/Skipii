@@ -19,6 +19,8 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         AppLog.init(this)
         // First: everything below may already word something (str()).
         AppLanguage.init(this)
+        // Before every per-person store (they open the active person's files): People.kt.
+        People.init(this)
         NewPipe.init(NewPipeDownloader.instance)
         // The iOS client only adds HLS livestream formats; live streams play from the DASH manifest the other
         // clients' answer already has (Live.kt), so that request is skipped.
@@ -61,7 +63,7 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         // composition. An object first touched on a background thread (BotCheck from PlayerFallback's
         // request) made its state after the player's composition snapshot was taken, and reading it
         // there crashed: "Reading a state that was created after the snapshot was taken" (2026-11-21).
-        listOf<Any>(BotCheck, StreamRecovery, ChannelNames, Dismissed, IncomingLinks, StatusBarOverVideo, SharedVideoTexture, LiveSetting, LiveReminders, Downloads, WatchedStore, RecentVideos, FeedFilters, SubscriptionGroups, OpenDownloads)
+        listOf<Any>(BotCheck, StreamRecovery, ChannelNames, Dismissed, IncomingLinks, StatusBarOverVideo, SharedVideoTexture, VideoFrames, LiveSetting, LiveReminders, Downloads, WatchedStore, RecentVideos, FeedFilters, SubscriptionGroups, OpenDownloads)
             .forEach { it.hashCode() }
         // Stream URLs are bound to the network they were fetched on: forget them on a switch.
         getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(

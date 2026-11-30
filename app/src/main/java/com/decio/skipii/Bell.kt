@@ -81,13 +81,21 @@ object Bells {
     val on = mutableStateMapOf<String, BellChannel>()
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("bells", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "bells")
+        // Also run on a switch between people: only the new person's bells.
+        on.clear()
+        writtenAt.clear()
+        prefs?.let { on.putAll(readSaved(it)) }
+    }
+
+    /** The bells kept in [prefs]: the active person's, or another person's for the new-video check (People.kt). */
+    fun readSaved(prefs: SharedPreferences): Map<String, BellChannel> = buildMap {
         runCatching {
-            val arr = JSONArray(prefs?.getString(KEY_ON, null) ?: return)
+            val arr = JSONArray(prefs.getString(KEY_ON, null) ?: return@runCatching)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val id = o.optString("id").ifBlank { continue }
-                on[id] = BellChannel(id, o.optString("name").ifBlank { null }, o.optString("avatar").ifBlank { null }, o.optLong("since"))
+                put(id, BellChannel(id, o.optString("name").ifBlank { null }, o.optString("avatar").ifBlank { null }, o.optLong("since")))
             }
         }.onFailure { AppLog.w(TAG, "bells: couldn't read the saved bells (${it.message})") }
     }

@@ -20,7 +20,8 @@ object SearchHistory {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("search", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "search")
+        entries = emptyList()
         val json = prefs?.getString(KEY, null) ?: return
         entries = runCatching {
             val array = JSONArray(json)

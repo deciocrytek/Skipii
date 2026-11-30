@@ -60,9 +60,12 @@ object NewVideos {
     internal const val EXTRA_CHANNEL = "com.skipii.video.channel"
     private const val EXTRA_CHANNEL_ID = "com.skipii.video.channel_id"
     private const val EXTRA_AVATAR = "com.skipii.video.avatar"
+    private const val EXTRA_PERSON = "com.skipii.video.person"
 
     /** A video a notification asked to play; the shell opens it and clears this. */
     var opening by mutableStateOf<VideoItem?>(null)
+    /** Whose bell [opening] came from (People.kt): the shell switches to them first. Null: whoever is using Skipii. */
+    var openingFor by mutableStateOf<String?>(null)
 
     fun schedule(context: Context) {
         val request = PeriodicWorkRequestBuilder<NewVideoWorker>(15, TimeUnit.MINUTES)
@@ -107,15 +110,25 @@ object NewVideos {
      * Subscriptions feed: one signed-in request, only in a pass where a feed failed.
      */
     suspend fun check(context: Context) {
-        val channels = Bells.on.values.toList()
+        // Everyone's bells on a shared phone (Settings › People), or only the person using Skipii's. Never the guest's.
+        val people = (if (People.notifyEveryone) People.list else listOf(People.active)).filterNot { it.guest }
+        people.forEach { person -> checkPerson(context, person) }
+    }
+
+    private suspend fun checkPerson(context: Context, person: Person) {
+        val prefs = People.prefsOf(context, person.id, "bells")
+        val isActive = { person.id == People.activeId }
+        val channels = (if (isActive()) Bells.on.toMap() else Bells.readSaved(prefs)).values.toList()
         if (channels.isEmpty()) return
-        val prefs = context.getSharedPreferences("bells", Context.MODE_PRIVATE)
+        // Still on when a video is announced: the active person's live copy, else what's saved for them.
+        val stillOn = { id: String -> if (isActive()) Bells.isOn(id) else Bells.readSaved(prefs).containsKey(id) }
+        val label = person.takeIf { People.shared }
         val gate = Semaphore(4)
         val results = coroutineScope {
             channels.map { ch ->
                 async(Dispatchers.IO) {
                     gate.withPermit {
-                        ch to runCatching { checkChannel(context, prefs, ch) }
+                        ch to runCatching { checkChannel(context, prefs, ch, stillOn, label) }
                             .onFailure { AppLog.w(TAG, "new videos: ${ch.id} feed failed (${it.message})") }
                             .getOrNull()
                     }
@@ -124,29 +137,30 @@ object NewVideos {
         }
         var found = results.sumOf { it.second ?: 0 }
         val failed = results.filter { it.second == null }.map { it.first }
-        if (failed.isNotEmpty() && Account.signedIn) {
-            runCatching { fromSubscriptions(context, prefs, failed) }
+        // The Subscriptions feed needs the person's own session: only for the person using Skipii.
+        if (failed.isNotEmpty() && isActive() && Account.signedIn) {
+            runCatching { fromSubscriptions(context, prefs, failed, stillOn, label) }
                 .onSuccess { found += it; AppLog.i(TAG, "new videos: ${failed.size} channels from the Subscriptions feed instead") }
                 .onFailure { AppLog.w(TAG, "new videos: Subscriptions feed failed too (${it.message})") }
         }
-        AppLog.i(TAG, "new videos: checked ${channels.size} channels, $found new")
+        AppLog.i(TAG, "new videos: checked ${channels.size} channels for ${person.id}, $found new")
     }
 
-    private fun checkChannel(context: Context, prefs: android.content.SharedPreferences, ch: BellChannel): Int {
+    private fun checkChannel(context: Context, prefs: android.content.SharedPreferences, ch: BellChannel, stillOn: (String) -> Boolean, person: Person?): Int {
         val seen = prefs.getString("seen:${ch.id}", null)?.split(',')?.filter { it.isNotBlank() }
         val (feedName, entries) = fetchFeed(ch.id, seen.orEmpty().toHashSet())
-        return record(context, prefs, ch, feedName, entries)
+        return record(context, prefs, ch, feedName, entries, stillOn, person)
     }
 
     /** The failed channels' uploads from the first page of the account's Subscriptions feed (no Shorts there). */
-    private suspend fun fromSubscriptions(context: Context, prefs: android.content.SharedPreferences, channels: List<BellChannel>): Int {
+    private suspend fun fromSubscriptions(context: Context, prefs: android.content.SharedPreferences, channels: List<BellChannel>, stillOn: (String) -> Boolean, person: Person?): Int {
         val now = System.currentTimeMillis()
         val byChannel = InnerTube.subscriptionsFeed().videos.groupBy { it.channelUrl?.substringAfter("/channel/", "") }
         return channels.sumOf { ch ->
             val entries = byChannel[ch.id].orEmpty().mapNotNull { v ->
                 ageMs(v.uploaded)?.let { FeedEntry(v.id, v.title, now - it, short = false) }
             }
-            if (entries.isEmpty()) 0 else record(context, prefs, ch, byChannel[ch.id]?.firstOrNull()?.channel?.ifBlank { null }, entries)
+            if (entries.isEmpty()) 0 else record(context, prefs, ch, byChannel[ch.id]?.firstOrNull()?.channel?.ifBlank { null }, entries, stillOn, person)
         }
     }
 
@@ -172,18 +186,21 @@ object NewVideos {
      * Announces what's new in [entries] (newest first) and remembers them as seen. A channel's
      * first look only announces what went up after its bell did.
      */
-    private fun record(context: Context, prefs: android.content.SharedPreferences, ch: BellChannel, feedName: String?, entries: List<FeedEntry>): Int {
+    private fun record(
+        context: Context, prefs: android.content.SharedPreferences, ch: BellChannel, feedName: String?, entries: List<FeedEntry>,
+        stillOn: (String) -> Boolean, person: Person?,
+    ): Int {
         val key = "seen:${ch.id}"
         val stored = prefs.getString(key, null)
         val seen = stored?.split(',')?.filter { it.isNotBlank() }.orEmpty()
-        if (!Bells.isOn(ch.id)) return 0 // turned off meanwhile
+        if (!stillOn(ch.id)) return 0 // turned off meanwhile
         val now = System.currentTimeMillis()
         val fresh = entries.filter { it.id !in seen && now - it.publishedMs < FRESH_MS }
             // A channel's first look: only what went up after the bell did.
             .filter { stored != null || it.publishedMs > ch.since }
         val announce = fresh.filter { !it.short || ShortsSetting.enabled }.take(MAX_PER_CHANNEL).reversed()
         val name = ch.name ?: feedName ?: str(R.string.app_new_video_unnamed)
-        announce.forEach { notify(context, ch, name, it) }
+        announce.forEach { notify(context, ch, name, it, person) }
         val newSeen = (entries.map { it.id } + seen).distinct().take(KEEP_SEEN)
         if (newSeen != seen) prefs.edit().putString(key, newSeen.joinToString(",")).apply()
         return announce.size
@@ -232,7 +249,8 @@ object NewVideos {
     private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
         .replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
 
-    private fun notify(context: Context, ch: BellChannel, channelName: String, entry: FeedEntry) {
+    /** [person]: whose bell it is, on a shared phone (said on the notification; the tap switches to them). */
+    private fun notify(context: Context, ch: BellChannel, channelName: String, entry: FeedEntry, person: Person?) {
         if (!canNotify(context)) return
         val thumbnail = runCatching { fetchBitmap("https://i.ytimg.com/vi/${entry.id}/mqdefault.jpg") }.getOrNull()
         val open = Intent(context, MainActivity::class.java)
@@ -243,12 +261,16 @@ object NewVideos {
             .putExtra(EXTRA_CHANNEL, channelName)
             .putExtra(EXTRA_CHANNEL_ID, ch.id)
             .putExtra(EXTRA_AVATAR, ch.avatar)
+            .apply { if (person != null) putExtra(EXTRA_PERSON, person.id) }
+        // Two people with the same channel belled each get theirs.
+        val tag = (person?.id.orEmpty() + entry.id).hashCode()
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_skipii)
             .setContentTitle(channelName)
             .setContentText(entry.title)
             .setWhen(entry.publishedMs)
             .setShowWhen(true)
+            .apply { if (person != null) setSubText(str(R.string.people_notification_for, person.displayName)) }
             .apply {
                 if (thumbnail != null) {
                     setLargeIcon(thumbnail)
@@ -258,10 +280,10 @@ object NewVideos {
             .setGroup(WORK)
             .setAutoCancel(true)
             .setContentIntent(
-                PendingIntent.getActivity(context, entry.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+                PendingIntent.getActivity(context, tag, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
             )
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(entry.id.hashCode(), notification) }
+        runCatching { NotificationManagerCompat.from(context).notify(tag, notification) }
             .onSuccess { AppLog.i(TAG, "new videos: ${entry.id} from ${ch.id} \"${entry.title}\"") }
             .onFailure { AppLog.w(TAG, "new videos: couldn't post ${entry.id} (${it.message})") }
     }
@@ -286,7 +308,9 @@ object NewVideos {
             avatar = intent.getStringExtra(EXTRA_AVATAR),
             durationSec = 0, views = 0, uploaded = null,
         )
+        openingFor = intent.getStringExtra(EXTRA_PERSON)
         intent.removeExtra(EXTRA_ID)
+        intent.removeExtra(EXTRA_PERSON)
         return item
     }
 }

@@ -30,7 +30,9 @@ object ResumeStore {
     val positions = mutableStateMapOf<String, Pair<Long, Long>>()
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("resume", Context.MODE_PRIVATE).also { prefs = it }
+        val p = People.prefs(context, "resume").also { prefs = it }
+        // Also run on a switch between people (People.switchTo): only the new person's spots.
+        positions.clear()
         p.all.forEach { (id, value) ->
             val parts = (value as? String)?.split(',') ?: return@forEach
             val pos = parts.getOrNull(0)?.toLongOrNull() ?: return@forEach
@@ -100,7 +102,7 @@ object SavedSession {
     private var prefs: SharedPreferences? = null
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "session")
     }
 
     /** Current video first, then the queue; empty when nothing was left open. */
@@ -137,7 +139,20 @@ object SavedSession {
 /** Service-side: keeps [SavedSession] equal to the player's [current, ...queue]. */
 @OptIn(UnstableApi::class)
 class SessionSaver : Player.Listener {
+    companion object {
+        /**
+         * Set by a switch between people (PlaybackService.handOver): emptying the player isn't closing anyone's
+         * session. Held until the player has items again (the next person's session or video): the engine reports
+         * the emptied player again a moment later, by then into the next person's files.
+         */
+        var hold = false
+    }
+
     override fun onEvents(player: Player, events: Player.Events) {
+        if (hold) {
+            if (player.mediaItemCount == 0) return
+            hold = false
+        }
         if (!events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED)) return
         // Without the UI connected nothing trims finished items off the front: start at the current one.
         val from = player.currentMediaItemIndex.takeIf { player.mediaItemCount > 0 } ?: 0
@@ -234,7 +249,9 @@ object WatchedStore {
     val ids = mutableStateMapOf<String, Unit>()
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("watched", Context.MODE_PRIVATE).also { prefs = it }
+        val p = People.prefs(context, "watched").also { prefs = it }
+        order.clear()
+        ids.clear()
         p.getString("ids", null)?.split(',')?.filter { it.isNotBlank() }?.forEach { order += it; ids[it] = Unit }
     }
 
@@ -260,7 +277,8 @@ object RecentVideos {
     val items = mutableStateListOf<VideoItem>()
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("recent", Context.MODE_PRIVATE).also { prefs = it }
+        val p = People.prefs(context, "recent").also { prefs = it }
+        items.clear()
         runCatching {
             val arr = JSONArray(p.getString("items", null) ?: return)
             for (i in 0 until arr.length()) {

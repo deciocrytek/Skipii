@@ -45,7 +45,7 @@ object PlaybackSpeed {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         remember = prefs?.getBoolean(KEY_REMEMBER, false) == true
         saved = snap(prefs?.getFloat(KEY_SPEED, 1f) ?: 1f)
         musicAtNormal = prefs?.getBoolean(KEY_MUSIC, true) != false
@@ -98,7 +98,7 @@ object AudioOnly {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         enabled = prefs?.getBoolean(KEY, false) == true
     }
 
@@ -123,7 +123,7 @@ object PlayerControls {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         inBar = prefs?.getBoolean(KEY, true) != false
     }
 
@@ -148,7 +148,7 @@ object SeekStep {
     val ms: Long get() = seconds * 1000L
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         seconds = prefs?.getInt(KEY, 10)?.takeIf { it in choices } ?: 10
     }
 
@@ -176,7 +176,7 @@ object BackgroundPlay {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         on = prefs?.getBoolean(KEY, true) != false
     }
 
@@ -194,7 +194,7 @@ object ChaptersStayOpen {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         on = prefs?.getBoolean(KEY, false) == true
     }
 
@@ -216,7 +216,7 @@ object AutoPip {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         on = prefs?.getBoolean(KEY, false) == true
     }
 
@@ -241,7 +241,7 @@ object FullscreenZoom {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         fill = prefs?.getBoolean(KEY, false) == true
     }
 
@@ -268,7 +268,7 @@ object FullscreenSwipes {
         private set
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         brightness = prefs?.getBoolean(KEY_BRIGHTNESS, true) != false
         volume = prefs?.getBoolean(KEY_VOLUME, true) != false
     }

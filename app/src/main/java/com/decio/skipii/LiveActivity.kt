@@ -79,7 +79,7 @@ object LiveControls {
     var openPlayer by mutableStateOf(false)
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "playback")
         on = prefs?.getBoolean(KEY, false) == true
     }
 

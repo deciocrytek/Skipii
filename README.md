@@ -97,6 +97,9 @@ CLAUDE.md             product decisions and working rules for AI-assisted develo
 - [nsk-47](https://github.com/nsk-47): found the gap under Appearance on large font sizes ([#24](https://github.com/deciocrytek/Skipii/issues/24), 0.5.65); the fullscreen quality sheet covering the video ([#25](https://github.com/deciocrytek/Skipii/issues/25)) and wider thumbnails ([#27](https://github.com/deciocrytek/Skipii/issues/27)), 0.5.68
 - [BaooRaami](https://github.com/BaooRaami): controls on the video ([#28](https://github.com/deciocrytek/Skipii/issues/28)) and the cut-off channel line on feed cards ([#27](https://github.com/deciocrytek/Skipii/issues/27)), 0.5.68
 - [usa2525-code](https://github.com/usa2525-code): the What's new sheet before updating ([#30](https://github.com/deciocrytek/Skipii/issues/30)), 0.5.68
+- [BhupendraSharma-eng](https://github.com/BhupendraSharma-eng) (Bhupendra Sharma): the video drawn by the display hardware and fewer redraws while playing, so videos use less battery ([#106](https://github.com/deciocrytek/Skipii/pull/106)), 0.6.14
+- [CaptechOmar](https://github.com/CaptechOmar): several people on one phone ([#103](https://github.com/deciocrytek/Skipii/issues/103)), 0.6.14
+- [BaooRaami](https://github.com/BaooRaami): Guest, watching without touching anyone's account ([#103](https://github.com/deciocrytek/Skipii/issues/103)), 0.6.14
 
 ## License
 

@@ -1,0 +1,794 @@
+<title>Skipii Accounts</title>
+<meta charset="utf-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..900&display=swap">
+<style>
+/* Accounts + guest mode (GitHub #103), Claude's options A and B.
+   Layout: house style of live-streams.html (phone frames in a wrapping row, numbered captions), tokens reused. */
+
+/* Live streams in Skipii: five phone-sized screens drawn in Skipii's YouTube theme (tokens from skipii-2.html). */
+:root{
+  --font:'Google Sans Flex','Google Sans','Roboto Flex',Roboto,system-ui,sans-serif;
+  --primary:#E6002E;--on-primary:#fff;--pc:#FFE3E8;--on-pc:#5C0012;
+  --surface:#FFFFFF;--on:#0F0F0F;--on-var:#606060;
+  --sv:#EDEDED;--scl:#F7F7F7;--sc:#F0F0F0;--sch:#E6E6E6;--tile:#FBFBFB;
+  --page:#EAE8E8;--chrome:#FFFFFF;--ink:#171515;--ink2:#5E5959;
+  --live:#E6002E;
+  --shadow:0 14px 34px rgba(40,10,15,.16),0 2px 6px rgba(40,10,15,.08);
+  --bar-shadow:0 8px 18px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.08);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --primary:#FF8A9C;--on-primary:#5C0012;--pc:#7A0019;--on-pc:#FFE3E8;
+  --surface:#0F0F0F;--on:#F1F1F1;--on-var:#AAAAAA;
+  --sv:#262626;--scl:#181818;--sc:#202020;--sch:#2C2C2C;--tile:#353535;
+  --page:#060505;--chrome:#151414;--ink:#EEEAEA;--ink2:#A8A2A2;--live:#FF4D6A;
+  --shadow:0 16px 36px rgba(0,0,0,.7);--bar-shadow:0 8px 18px rgba(0,0,0,.6);color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --primary:#FF8A9C;--on-primary:#5C0012;--pc:#7A0019;--on-pc:#FFE3E8;
+  --surface:#0F0F0F;--on:#F1F1F1;--on-var:#AAAAAA;
+  --sv:#262626;--scl:#181818;--sc:#202020;--sch:#2C2C2C;--tile:#353535;
+  --page:#060505;--chrome:#151414;--ink:#EEEAEA;--ink2:#A8A2A2;--live:#FF4D6A;
+  --shadow:0 16px 36px rgba(0,0,0,.7);--bar-shadow:0 8px 18px rgba(0,0,0,.6);color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{font-family:var(--font);background:var(--page);color:var(--ink);margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:36px 72px;line-height:1.45}
+svg{display:block;fill:currentColor}
+.wrap{max-width:1300px;margin:0 auto}
+.eyebrow{font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--primary)}
+h1{font-size:clamp(34px,6vw,52px);font-weight:880;letter-spacing:-1.8px;line-height:1;margin:10px 0 12px;text-wrap:balance}
+.lede{font-size:17px;font-weight:550;color:var(--ink2);max-width:760px;margin:0 0 14px}
+.lede b{color:var(--ink)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:22px 0 44px}
+.fact{background:var(--chrome);border-radius:24px;padding:16px 18px;min-width:0}
+.fact h3{margin:0 0 6px;font-size:12px;font-weight:850;letter-spacing:1.2px;text-transform:uppercase;color:var(--ink2)}
+.fact p{margin:0;font-size:14px;font-weight:550;color:var(--ink2)}
+.fact p b{color:var(--ink)}
+.who{display:inline-block;font-size:10.5px;font-weight:850;letter-spacing:.6px;text-transform:uppercase;padding:1px 7px;border-radius:7px;background:var(--sc);color:var(--ink);margin-right:4px;vertical-align:1px}
+.who.ok{background:var(--pc);color:var(--on-pc)}
+
+.shots{display:flex;flex-wrap:wrap;gap:34px 28px;align-items:flex-start}
+.shot{display:flex;flex-direction:column;gap:10px;width:300px;max-width:100%;min-width:0}
+.shot.wide{width:628px;max-width:100%}
+.land .pic::after{display:none}
+.cap b{display:block;font-size:14.5px;font-weight:800}
+.cap b i{font-style:normal;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:8px;background:var(--primary);color:var(--on-primary);font-size:12px;margin-right:6px;vertical-align:1px}
+.cap span{display:block;font-size:12.5px;font-weight:550;color:var(--ink2);margin-top:3px}
+
+/* phone */
+.phone{width:300px;height:640px;border-radius:38px;background:var(--surface);color:var(--on);position:relative;overflow:hidden;box-shadow:var(--shadow);flex:none;isolation:isolate;font-size:13px;line-height:1.3}
+.sb{position:absolute;top:0;left:0;right:0;height:30px;display:flex;justify-content:space-between;align-items:center;padding:2px 24px 0;font-size:11.5px;font-weight:750;z-index:40}
+.sb.blk{background:#000;color:#fff}
+.sb .bt{width:21px;height:12px;border-radius:4px;background:currentColor;opacity:.9}
+.gest{position:absolute;bottom:6px;left:50%;width:96px;height:4px;margin-left:-48px;border-radius:2px;background:var(--on);opacity:.45;z-index:60}
+.scr{position:absolute;top:30px;left:0;right:0;bottom:0;overflow:hidden}
+.hd{display:flex;align-items:center;gap:9px;padding:8px 12px 8px 14px}
+.hd h3{margin:0;flex:1;font-size:23px;font-weight:880;letter-spacing:-.8px}
+.circ{width:36px;height:36px;border-radius:50%;background:var(--sc);display:grid;place-items:center;flex:none}
+.circ svg{width:20px;height:20px}
+.me{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#ffb36b,#e2456b);flex:none}
+.uchips{display:flex;gap:16px;padding:2px 16px 10px;font-size:13px;font-weight:650;color:var(--on-var);white-space:nowrap;overflow:hidden}
+.uchips span{position:relative;padding-bottom:6px}
+.uchips span.on{color:var(--primary);font-weight:850}
+.uchips span.on::after{content:"";position:absolute;left:20%;right:20%;bottom:0;height:4px;border-radius:2px;background:var(--primary)}
+
+.th{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#333}
+.g1{background:radial-gradient(18% 30% at 70% 52%,#f1d9bd 0 40%,transparent 42%),linear-gradient(90deg,#0d2a52 0 55%,#123a6e 55%),#0d2a52}
+.g1::after{content:"";position:absolute;left:0;right:0;bottom:12%;height:14%;background:linear-gradient(90deg,#c8102e 0 30%,#fff 30% 31%,#1a1a1a 31%)}
+.g2{background:radial-gradient(50% 30% at 50% 78%,#5c8a3a,transparent 70%),linear-gradient(180deg,#ffcf8a,#f08a5d 55%,#5c3a5e)}
+.g3{background:radial-gradient(35% 50% at 65% 50%,#f2f2f2 0 25%,transparent 27%),linear-gradient(135deg,#3b3b48,#15151c)}
+.g4{background:radial-gradient(30% 45% at 30% 55%,#9fd3ff 0 40%,transparent 42%),linear-gradient(140deg,#264d73,#0e1b2b)}
+.du{position:absolute;right:7px;bottom:7px;background:rgba(0,0,0,.66);color:#fff;border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800}
+.livebadge{position:absolute;right:7px;bottom:7px;display:flex;align-items:center;gap:4px;background:var(--live);color:#fff;border-radius:6px;padding:1px 6px 1px 5px;font-size:10px;font-weight:880;letter-spacing:.4px}
+.livebadge::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff}
+.upbadge{position:absolute;right:7px;bottom:7px;display:flex;align-items:center;gap:4px;background:rgba(0,0,0,.72);color:#fff;border-radius:6px;padding:1px 6px 1px 4px;font-size:10px;font-weight:800}
+.upbadge svg{width:11px;height:11px}
+.vc{margin:0 6px 8px;border-radius:22px;background:var(--scl);padding:5px}
+.vc .mt{display:flex;gap:9px;padding:8px 6px 5px}
+.av{width:28px;height:28px;border-radius:50%;flex:none}
+.a1{background:linear-gradient(135deg,#f7b267,#c8553d)}.a2{background:linear-gradient(135deg,#7ec8e3,#1b4965)}.a3{background:linear-gradient(135deg,#b8e994,#38ada9)}.a4{background:linear-gradient(135deg,#d6a2e8,#82589f)}
+.vt{font-size:13.5px;font-weight:720;line-height:1.25}
+.vm{font-size:11px;font-weight:600;color:var(--on-var);margin-top:3px}
+.vm b{color:var(--live);font-weight:800}
+.notify{flex:none;align-self:center;height:30px;padding:0 10px 0 8px;border-radius:15px;background:var(--pc);color:var(--on-pc);display:flex;align-items:center;gap:4px;font-size:11px;font-weight:800}
+.notify svg{width:15px;height:15px}
+
+/* tab bar */
+.nav{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:276px;height:62px;border-radius:31px;background:var(--sv);display:flex;align-items:center;gap:2px;padding:6px;box-shadow:var(--bar-shadow);z-index:35}
+.nav div{flex:1;height:50px;border-radius:25px;display:grid;place-items:center;color:var(--on-var)}
+.nav div svg{width:22px;height:22px}
+.nav div.on{flex:2.6;background:var(--primary);color:var(--on-primary);display:flex;justify-content:center;gap:6px;font-size:12.5px;font-weight:800}
+.vig{position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--surface) 76%,transparent));z-index:30;pointer-events:none}
+
+/* player */
+.vid{position:relative;aspect-ratio:16/9;width:100%;overflow:hidden}
+.vid .lp{position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:5px;background:var(--live);color:#fff;border-radius:7px;padding:2px 7px 2px 6px;font-size:10.5px;font-weight:880;letter-spacing:.5px}
+.vid .lp::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff}
+.vid .lp.behind{background:rgba(0,0,0,.66)}
+.vid .lp.behind::before{background:#bbb}
+.vid .lp.go{background:rgba(0,0,0,.66);padding-right:4px}
+.vid .lp.go::before{background:#bbb}
+.vid .lp.go b{margin-left:3px;background:var(--live);border-radius:5px;padding:1px 6px;font-weight:880}
+.det{padding:12px 14px}
+.ttl{font-size:16px;font-weight:820;letter-spacing:-.3px;line-height:1.22}
+.sub2{font-size:11.5px;color:var(--on-var);font-weight:600;margin-top:5px}
+.sub2 b{color:var(--live);font-weight:800}
+.chan{display:flex;align-items:center;gap:9px;margin-top:11px}
+.chan b{flex:1;font-size:13px}
+.chan b small{display:block;font-size:10.5px;color:var(--on-var);font-weight:600}
+.subd{height:32px;padding:0 12px;border-radius:16px;background:var(--sc);font-size:12px;font-weight:750;display:flex;align-items:center}
+.acts{display:flex;gap:5px;margin-top:11px;overflow:hidden}
+.act{height:36px;padding:0 11px;border-radius:14px;background:var(--sv);display:flex;align-items:center;gap:6px;font-size:12px;font-weight:750;white-space:nowrap;flex:none}
+.act svg{width:17px;height:17px}
+.chatcard{margin:11px 0 0;background:var(--scl);border-radius:18px;padding:11px 13px}
+.chatcard .h{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800}
+.chatcard .h .dot{width:7px;height:7px;border-radius:50%;background:var(--live)}
+.chatcard .h span{margin-left:auto;color:var(--on-var);font-weight:650;font-size:11px}
+.msg{display:flex;gap:7px;align-items:flex-start;margin-top:8px;font-size:11.5px;line-height:1.3}
+.msg .av{width:20px;height:20px}
+.msg b{font-weight:780;color:var(--on-var);margin-right:4px}
+
+/* player bar */
+.pb{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:276px;height:72px;border-radius:36px;background:var(--sv);display:flex;align-items:center;justify-content:space-between;padding:0 8px 6px;box-shadow:var(--bar-shadow);z-index:35}
+.pbi{display:grid;place-items:center;flex:none;position:relative}
+.pbi.side{width:36px;height:36px;border-radius:50%;background:var(--tile)}
+.pbi.side svg{width:18px;height:18px}
+.pbi.sk{width:44px;height:44px}
+.pbi.sk svg{width:25px;height:25px}
+.pbi.sk.fw svg{transform:scaleX(-1)}
+.pbi.sk i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:7px;font-weight:880;padding-top:2px}
+.pbi.sk.dim{opacity:.32}
+.pbi.pp{width:88px;height:46px;border-radius:23px;background:var(--primary);color:var(--on-primary)}
+.pbi.pp svg{width:25px;height:25px}
+.pb .line{position:absolute;left:38px;right:38px;bottom:8px;height:2.5px;border-radius:2px;background:color-mix(in srgb,var(--primary) 28%,var(--sv))}
+.pb .line b{position:absolute;left:0;top:0;bottom:0;background:var(--primary);border-radius:2px}
+.pb .line .edge{position:absolute;right:-9px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--live)}
+.pb .line .edge.off{background:var(--on-var);opacity:.6}
+.golive{position:absolute;left:50%;transform:translateX(-50%);bottom:102px;display:flex;align-items:center;gap:7px;height:34px;padding:0 6px 0 12px;border-radius:17px;background:var(--sv);box-shadow:var(--bar-shadow);font-size:11.5px;font-weight:700;color:var(--on-var);white-space:nowrap;z-index:36}
+.golive b{display:flex;align-items:center;gap:4px;height:24px;padding:0 10px 0 8px;border-radius:12px;background:var(--primary);color:var(--on-primary);font-weight:850}
+.golive b svg{width:14px;height:14px}
+
+/* chat panel under the video */
+.panel{position:absolute;left:0;right:0;bottom:0;background:var(--scl);border-radius:26px 26px 0 0;z-index:20;display:flex;flex-direction:column}
+.panel .handle{width:32px;height:4px;border-radius:2px;background:var(--on-var);opacity:.4;margin:8px auto 6px;flex:none}
+.panel .ph{display:flex;align-items:center;gap:8px;padding:2px 14px 8px;flex:none}
+.panel .ph h4{margin:0;font-size:17px;font-weight:850;letter-spacing:-.3px;flex:1}
+.seg{display:flex;background:var(--sch);border-radius:15px;padding:3px;gap:2px}
+.seg span{height:24px;padding:0 9px;border-radius:12px;display:grid;place-items:center;font-size:11px;font-weight:780;color:var(--on-var)}
+.seg span.on{background:var(--primary);color:var(--on-primary)}
+.feed{flex:1;overflow:hidden;padding:0 14px;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;-webkit-mask-image:linear-gradient(180deg,transparent,#000 22%);mask-image:linear-gradient(180deg,transparent,#000 22%)}
+.feed .msg{margin:0;font-size:12px}
+.feed .msg .av{width:22px;height:22px}
+.feed .mod b{color:#2f7fd8}
+.newest{align-self:center;margin:6px 0 0;height:28px;padding:0 12px;border-radius:14px;background:var(--pc);color:var(--on-pc);font-size:11px;font-weight:800;display:flex;align-items:center;gap:4px;flex:none}
+.newest svg{width:14px;height:14px}
+.composer{margin:8px 10px 0;height:44px;border-radius:22px;background:var(--sch);display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;font-size:12.5px;font-weight:600;color:var(--on-var);flex:none}
+.composer span{flex:1}
+.composer i{width:34px;height:34px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center}
+.composer i svg{width:16px;height:16px}
+
+/* upcoming page */
+.count{position:absolute;inset:0;background:rgba(0,0,0,.52);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;gap:3px}
+.count small{font-size:11px;font-weight:750;opacity:.85;letter-spacing:.5px;text-transform:uppercase}
+.count b{font-size:30px;font-weight:880;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.remind{margin-top:12px;height:48px;border-radius:24px;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:820}
+.remind svg{width:20px;height:20px}
+.remnote{font-size:11px;color:var(--on-var);font-weight:600;text-align:center;margin-top:7px}
+.setrow{margin-top:14px;background:var(--sc);border-radius:20px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.setrow .tx{flex:1}
+.setrow .tx b{display:block;font-size:13px;font-weight:750}
+.setrow .tx span{display:block;font-size:11px;color:var(--on-var);font-weight:550;margin-top:2px}
+.sw{width:42px;height:26px;border-radius:13px;background:var(--primary);position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--on-primary)}
+
+/* fullscreen */
+.hscroll{overflow-x:auto;max-width:100%;padding:4px 4px 14px;margin:-4px -4px -14px}
+.land{width:620px;height:290px;border-radius:30px;background:#000;position:relative;overflow:hidden;box-shadow:var(--shadow);color:#fff;flex:none;font-size:13px;line-height:1.3}
+.land .pic{position:absolute;inset:0}
+.land .shade{position:absolute;inset:0;background:rgba(0,0,0,.42)}
+.otile{position:absolute;width:40px;height:40px;border-radius:14px;background:rgba(48,48,48,.92);display:grid;place-items:center}
+.otile svg{width:20px;height:20px}
+.oplay{position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center}
+.oplay svg{width:32px;height:32px}
+.oseek{position:absolute;top:50%;width:52px;height:52px;margin-top:-26px;border-radius:18px;background:rgba(48,48,48,.92);display:grid;place-items:center}
+.oseek svg{width:26px;height:26px}
+.oseek i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:7.5px;font-weight:880;padding-top:2px}
+.oseek.fw svg{transform:scaleX(-1)}
+.otitle{position:absolute;left:24px;top:18px;right:200px;font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.otitle small{display:block;font-size:11px;font-weight:650;opacity:.75;margin-top:2px}
+.obottom{position:absolute;left:24px;right:24px;bottom:16px}
+.orow{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.lchip{display:flex;align-items:center;gap:5px;height:28px;padding:0 10px 0 8px;border-radius:14px;background:rgba(48,48,48,.92);font-size:11px;font-weight:850;letter-spacing:.4px}
+.lchip::before{content:"";width:7px;height:7px;border-radius:50%;background:#9a9a9a}
+.lchip.on{background:var(--live)}
+.lchip.on::before{background:#fff}
+.behindt{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.behindt span{opacity:.7;font-weight:650;margin-left:6px}
+.scrub{position:relative;height:3px;border-radius:2px;background:rgba(255,255,255,.32)}
+.scrub b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--primary)}
+.scrub i{position:absolute;top:50%;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:var(--primary)}
+.ends{display:flex;justify-content:space-between;font-size:10px;font-weight:700;opacity:.7;margin-top:6px}
+.tag{position:absolute;bottom:84px;transform:translateX(-50%);background:rgba(20,20,20,.92);border-radius:10px;padding:5px 9px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.chatcol{position:absolute;top:0;right:0;bottom:0;width:190px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.72) 18%);padding:16px 14px 16px 34px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;font-size:11px;line-height:1.3}
+.chatcol .msg{margin:0;font-size:11px}
+.chatcol .msg b{color:rgba(255,255,255,.66)}
+.chatcol .msg .av{width:18px;height:18px}
+
+.notes{margin:44px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.note{background:var(--chrome);border-radius:24px;padding:16px 18px}
+.note h3{margin:0 0 8px;font-size:15px;font-weight:850}
+.note ul{margin:0;padding-left:18px}
+.note li{font-size:13.5px;font-weight:550;color:var(--ink2);margin-top:5px}
+.note li b{color:var(--ink)}
+
+/* ---- Accounts mockup additions (same tokens as the house style above) ---- */
+:root{--guest:#3B383E;--on-guest:#F4EFF4;--gc:#E9E4EC;--on-gc:#2A2630;--scrim:rgba(0,0,0,.38);--shade:#E8E6EA;--noti:#FFFFFF}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--guest:#4A4650;--on-guest:#F4EFF4;--gc:#2C2932;--on-gc:#E8E2EE;--scrim:rgba(0,0,0,.6);--shade:#121114;--noti:#232126}}
+:root[data-theme="dark"]{--guest:#4A4650;--on-guest:#F4EFF4;--gc:#2C2932;--on-gc:#E8E2EE;--scrim:rgba(0,0,0,.6);--shade:#121114;--noti:#232126}
+
+.opt{margin-top:56px}
+.opt>h2{font-size:clamp(26px,4.4vw,38px);font-weight:880;letter-spacing:-1.2px;line-height:1.05;margin:6px 0 10px;text-wrap:balance}
+.opt>.lede{margin-bottom:22px}
+.optlabel{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:850;letter-spacing:1.3px;text-transform:uppercase;color:var(--ink2)}
+.optlabel b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:10px;background:var(--primary);color:var(--on-primary);font-size:14px;letter-spacing:0}
+
+/* people avatars (initials on a gradient) */
+.pa{border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:850;flex:none;position:relative}
+.pO{background:linear-gradient(135deg,#ffb36b,#e2456b)}
+.pS{background:linear-gradient(135deg,#7fd6c2,#3a5fb0)}
+.pG{background:var(--guest);color:var(--on-guest)}
+.pG svg{width:58%;height:58%}
+.pAdd{background:var(--sc);color:var(--on)}
+.pAdd svg{width:44%;height:44%}
+.s32{width:32px;height:32px;font-size:13px}
+.s40{width:40px;height:40px;font-size:15px}
+.s48{width:48px;height:48px;font-size:18px}
+.s84{width:84px;height:84px;font-size:32px}
+.badge{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;background:var(--guest);color:var(--on-guest);display:grid;place-items:center;box-shadow:0 0 0 2.5px var(--surface)}
+.badge svg{width:11px;height:11px}
+
+/* who's watching */
+.who-scr{display:flex;flex-direction:column;align-items:center;padding:56px 18px 0;height:100%}
+.who-scr .brand{width:44px;height:33px;border-radius:11px;background:var(--primary);display:grid;place-items:center;color:#fff}
+.who-scr .brand svg{width:22px;height:22px}
+.who-scr h3{font-size:25px;font-weight:880;letter-spacing:-.8px;margin:18px 0 26px}
+.grid2{display:grid;grid-template-columns:repeat(2,96px);gap:22px 30px;justify-content:center}
+.ppl{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;font-weight:760}
+.ppl small{display:block;font-size:10.5px;color:var(--on-var);font-weight:600;margin-top:-5px;text-align:center}
+.ppl.sel .pa{box-shadow:0 0 0 3px var(--surface),0 0 0 6px var(--primary)}
+.askrow{margin-top:auto;margin-bottom:34px;width:100%;background:var(--sc);border-radius:20px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.askrow .tx{flex:1}
+.askrow .tx b{display:block;font-size:12.5px;font-weight:750}
+.askrow .tx span{display:block;font-size:10.5px;color:var(--on-var);font-weight:550;margin-top:2px}
+
+/* scrim + floating pickers */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:45}
+.drop{position:absolute;right:10px;top:76px;width:246px;background:var(--surface);border-radius:28px;padding:14px 12px 12px;z-index:50;box-shadow:var(--shadow)}
+.drop .dh{font-size:11px;font-weight:850;letter-spacing:1px;text-transform:uppercase;color:var(--on-var);padding:0 6px 10px}
+.drop .row{display:flex;gap:8px;justify-content:space-between}
+.drop .ppl{font-size:11.5px;gap:6px}
+.drop .foot{display:flex;gap:6px;margin-top:14px}
+.drop .foot span{flex:1;height:34px;border-radius:17px;background:var(--sc);display:flex;align-items:center;justify-content:center;gap:5px;font-size:11px;font-weight:760}
+.drop .foot svg{width:15px;height:15px}
+.hold{position:absolute;right:6px;top:36px;width:44px;height:44px;border-radius:50%;background:color-mix(in srgb,var(--primary) 22%,transparent);z-index:51}
+.raised{position:absolute;right:12px;top:42px;z-index:52}
+
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:180px;height:40px;padding:0 16px 0 6px;border-radius:20px;background:var(--on);color:var(--surface);display:flex;align-items:center;gap:9px;font-size:12px;font-weight:760;white-space:nowrap;z-index:44;box-shadow:var(--bar-shadow)}
+
+/* mini-player */
+.mini{position:absolute;left:10px;right:10px;bottom:90px;height:58px;border-radius:20px;background:var(--sc);display:flex;align-items:center;gap:10px;padding:5px 6px 5px 5px;z-index:34;box-shadow:var(--bar-shadow)}
+.mini .th{width:86px;flex:none;border-radius:15px}
+.mini .tx{flex:1;min-width:0}
+.mini .tx b{display:block;font-size:11.5px;font-weight:760;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini .tx span{display:block;font-size:10px;color:var(--on-var);font-weight:600;margin-top:2px}
+.mini i{width:38px;height:38px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
+.mini i svg{width:18px;height:18px}
+
+/* guest strip, guest home */
+.gstrip{margin:0 10px 8px;border-radius:18px;background:var(--gc);color:var(--on-gc);display:flex;align-items:center;gap:9px;padding:8px 6px 8px 12px;font-size:11px;font-weight:650;line-height:1.3}
+.gstrip svg{width:18px;height:18px;flex:none}
+.gstrip .tx{flex:1}
+.gstrip .tx b{display:block;font-size:12px;font-weight:820}
+.gstrip .end{height:30px;padding:0 12px;border-radius:15px;background:var(--guest);color:var(--on-guest);display:grid;place-items:center;font-size:11px;font-weight:820;flex:none}
+.bigsearch{margin:6px 12px 12px;height:50px;border-radius:25px;background:var(--sc);display:flex;align-items:center;gap:10px;padding:0 16px;font-size:13.5px;font-weight:600;color:var(--on-var)}
+.bigsearch svg{width:20px;height:20px}
+.topics{display:flex;flex-wrap:wrap;gap:7px;padding:0 12px 14px}
+.topics span{height:32px;padding:0 13px;border-radius:16px;background:var(--sv);display:flex;align-items:center;font-size:11.5px;font-weight:760}
+.sect{font-size:13.5px;font-weight:850;padding:4px 14px 8px;display:flex;justify-content:space-between;align-items:baseline}
+.sect small{font-size:10.5px;font-weight:650;color:var(--on-var)}
+.shrow{display:flex;gap:7px;padding:0 12px}
+.shrow div{flex:1;aspect-ratio:9/15;border-radius:16px;position:relative;overflow:hidden}
+.shrow div::after{content:"";position:absolute;left:7px;right:14px;bottom:8px;height:6px;border-radius:3px;background:rgba(255,255,255,.85)}
+
+/* settings-like pages */
+.pgh{display:flex;align-items:center;gap:10px;padding:8px 12px}
+.pgh .circ svg{width:20px;height:20px}
+.pgh h3{margin:0;font-size:21px;font-weight:880;letter-spacing:-.6px}
+.lbl{font-size:10.5px;font-weight:850;letter-spacing:1px;text-transform:uppercase;color:var(--on-var);padding:12px 18px 7px}
+.joined{margin:0 10px;display:flex;flex-direction:column;gap:3px}
+.jr{background:var(--scl);border-radius:7px;padding:11px 12px;display:flex;align-items:center;gap:11px}
+.jr:first-child{border-top-left-radius:21px;border-top-right-radius:21px}
+.jr:last-child{border-bottom-left-radius:21px;border-bottom-right-radius:21px}
+.jr .tx{flex:1;min-width:0}
+.jr .tx b{display:block;font-size:12.5px;font-weight:760}
+.jr .tx span{display:block;font-size:10.5px;color:var(--on-var);font-weight:550;margin-top:2px;line-height:1.3}
+.jr .chev{width:18px;height:18px;color:var(--on-var)}
+.jr .ic{width:32px;height:32px;border-radius:11px;background:var(--pc);color:var(--on-pc);display:grid;place-items:center;flex:none}
+.jr .ic svg{width:18px;height:18px}
+.jr.cur{background:var(--pc)}
+.jr.cur .tx span{color:color-mix(in srgb,var(--on-pc) 75%,transparent)}
+.jr .chk{width:22px;height:22px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
+.jr .chk svg{width:14px;height:14px}
+.sw.off{background:var(--sch)}
+.sw.off::after{left:3px;right:auto;background:var(--on-var)}
+.sw.s{width:38px;height:24px}
+.sw.s::after{width:18px;height:18px}
+.minirow{display:flex;flex-wrap:wrap;gap:5px;padding:4px 12px 0}
+.minirow span{height:24px;padding:0 9px;border-radius:12px;background:var(--sc);display:flex;align-items:center;gap:4px;font-size:10px;font-weight:720}
+.minirow span.sh{background:var(--sch);color:var(--on-var)}
+.chip3{display:flex;gap:5px;margin-top:8px}
+.chip3 span{height:28px;padding:0 10px;border-radius:14px;background:var(--sc);display:grid;place-items:center;font-size:10.5px;font-weight:760}
+.chip3 span.on{background:var(--primary);color:var(--on-primary)}
+
+/* add-a-person */
+.field{margin:6px 14px 0;height:50px;border-radius:16px;background:var(--sc);display:flex;align-items:center;padding:0 14px;font-size:14px;font-weight:650}
+.field i{width:2px;height:20px;background:var(--primary);margin-left:2px}
+.swatches{display:flex;gap:10px;padding:6px 14px 0}
+.swatches div{width:34px;height:34px;border-radius:50%}
+.swatches div.on{box-shadow:0 0 0 3px var(--surface),0 0 0 5.5px var(--on)}
+.bigbtn{margin:0 14px;height:50px;border-radius:25px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:13.5px;font-weight:820}
+.bigbtn.p{background:var(--primary);color:var(--on-primary)}
+.bigbtn.t{background:var(--sc);color:var(--on)}
+.bigbtn .g{width:22px;height:22px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:13px;font-weight:900;color:#4285F4}
+.hint{font-size:10.5px;color:var(--on-var);font-weight:600;padding:8px 18px 0;line-height:1.4}
+
+/* notification shade */
+.shade-scr{position:absolute;inset:0;background:var(--shade);padding:44px 10px 0}
+.qs{display:flex;gap:6px;margin-bottom:12px}
+.qs div{flex:1;height:44px;border-radius:22px;background:var(--sc)}
+.qs div:first-child{background:var(--pc)}
+.nt{background:var(--noti);border-radius:22px;padding:12px 12px 12px 12px;margin-bottom:4px;display:flex;gap:10px}
+.nt.top{border-radius:22px 22px 7px 7px}.nt.bot{border-radius:7px 7px 22px 22px}
+.nt .ico{width:28px;height:28px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;flex:none;position:relative}
+.nt .ico svg{width:14px;height:14px}
+.nt .ico .pa{position:absolute;right:-5px;bottom:-5px;box-shadow:0 0 0 2px var(--noti)}
+.nt .tx{flex:1;min-width:0}
+.nt .app{font-size:10px;font-weight:650;color:var(--on-var)}
+.nt .app b{color:var(--on);font-weight:800}
+.nt .t{font-size:12px;font-weight:780;margin-top:2px;line-height:1.25}
+.nt .th{margin-top:8px;border-radius:12px}
+
+/* bottom sheet */
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--scl);border-radius:30px 30px 0 0;z-index:50;padding:0 0 28px}
+.sheet .handle{width:32px;height:4px;border-radius:2px;background:var(--on-var);opacity:.4;margin:9px auto 10px}
+.sheet .who{display:flex;align-items:center;gap:12px;padding:2px 18px 14px;margin:0;background:none;text-transform:none;letter-spacing:0;font-size:inherit;color:inherit}
+.sheet .who .tx b{display:block;font-size:15px;font-weight:850}
+.sheet .who .tx span{display:block;font-size:11px;color:var(--on-var);font-weight:600;margin-top:2px}
+
+/* swipe header close-up */
+.avstack{position:relative;width:32px;height:32px;flex:none}
+.avstack .pa{position:absolute;top:0}
+.peek{position:absolute;right:44px;top:42px;height:30px;padding:0 12px 0 4px;border-radius:15px;background:var(--on);color:var(--surface);display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:800;z-index:40;box-shadow:var(--bar-shadow)}
+.ghost{opacity:.35}
+.arrowcap{position:absolute;right:10px;top:84px;font-size:10px;font-weight:800;color:var(--primary);display:flex;align-items:center;gap:3px;z-index:40}
+.arrowcap svg{width:14px;height:14px}
+
+/* ask card in the player */
+.ask{position:absolute;left:10px;right:10px;bottom:104px;background:var(--on);color:var(--surface);border-radius:22px;padding:13px 12px 11px 14px;z-index:44;box-shadow:var(--shadow)}
+.ask b{display:block;font-size:12.5px;font-weight:820}
+.ask span{display:block;font-size:11px;font-weight:550;opacity:.75;margin-top:3px;line-height:1.35}
+.ask .btns{display:flex;justify-content:flex-end;gap:6px;margin-top:9px}
+.ask .btns i{font-style:normal;height:30px;padding:0 13px;border-radius:15px;display:grid;place-items:center;font-size:11.5px;font-weight:820}
+.ask .btns i.p{background:var(--primary);color:var(--on-primary)}
+.gchip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 6px;border-radius:12px;background:var(--gc);color:var(--on-gc);font-size:10.5px;font-weight:800;margin-top:7px}
+.gchip svg{width:14px;height:14px}
+
+/* comparison */
+.cmpwrap{overflow-x:auto;margin-top:18px;border-radius:24px;background:var(--chrome)}
+.cmp{width:100%;min-width:640px;border-collapse:collapse;font-size:13.5px}
+.cmp th,.cmp td{text-align:left;vertical-align:top;padding:12px 16px;font-weight:550;color:var(--ink2)}
+.cmp thead th{font-size:12px;font-weight:850;letter-spacing:1px;text-transform:uppercase;color:var(--ink)}
+.cmp tbody th{color:var(--ink);font-weight:800;width:22%}
+.cmp tbody tr:nth-child(odd){background:color-mix(in srgb,var(--sc) 55%,transparent)}
+.pick{margin-top:22px;background:var(--pc);color:var(--on-pc);border-radius:26px;padding:18px 20px}
+.pick h3{margin:0 0 6px;font-size:18px;font-weight:880;letter-spacing:-.4px}
+.pick p{margin:6px 0 0;font-size:14px;font-weight:560;max-width:820px}
+@media (prefers-reduced-motion:no-preference){.hold{animation:pulse 1.6s ease-in-out infinite}}
+@keyframes pulse{0%,100%{transform:scale(.9);opacity:.7}50%{transform:scale(1.15);opacity:1}}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.86l10.9-6.9a1 1 0 0 0 0-1.72L9.5 4.24A1 1 0 0 0 8 5.1z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></symbol>
+  <symbol id="i-rw" viewBox="0 0 24 24"><path d="M12 5V1.5L7 6.2l5 4.8V7.2a5.8 5.8 0 1 1-5.8 5.8H4.1A7.9 7.9 0 1 0 12 5z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="18.5" r="2"/></symbol>
+  <symbol id="i-head" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-9 9v6.5A2.5 2.5 0 0 0 5.5 21H8v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h2.5a2.5 2.5 0 0 0 2.5-2.5V12a9 9 0 0 0-9-9z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.6-13h-1.6v6l5.2 3.2.8-1.3-4.4-2.6z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 9.5 16a6.5 6.5 0 0 0 4.2-1.6l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3.2 3 10v10a1 1 0 0 0 1 1h5v-6h6v6h5a1 1 0 0 0 1-1V10z"/></symbol>
+  <symbol id="i-subs" viewBox="0 0 24 24"><path d="M4 6h16v2H4zm2-4h12v2H6zm14 8H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-10 9v-6l5 3z"/></symbol>
+  <symbol id="i-shorts" viewBox="0 0 24 24"><path d="M17.8 9.6 16 8.7l1.6-.9a3.4 3.4 0 0 0-3.2-6L6.9 5.9a3.4 3.4 0 0 0 0 6l1.8.9-1.6.9a3.4 3.4 0 0 0 3.2 6l7.5-4.1a3.4 3.4 0 0 0 0-6zM10 15V9l5 3z"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8 12.5v-9l6 4.5z"/></symbol>
+  <symbol id="i-like" viewBox="0 0 24 24"><path d="M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3a1.5 1.5 0 0 0-.5-1.1L13.2 1 6.6 7.6A2 2 0 0 0 6 9v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.8-1.2l3-7.1a2 2 0 0 0 .2-.7z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2 .8L8.9 12.7a3 3 0 0 0 0-1.4L16 7.2A3 3 0 1 0 15 5v.7L8 9.8a3 3 0 1 0 0 4.4l7.1 4.2-.1.6a3 3 0 1 0 3-3z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></symbol>
+  <symbol id="i-fsx" viewBox="0 0 24 24"><path d="M5 16h3v3h2v-5H5zm3-8H5v2h5V5H8zm6 11h2v-3h3v-2h-5zm2-11V5h-2v5h5V8z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></symbol>
+</svg>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-guest" viewBox="0 0 24 24"><path d="M3 11h18v1.6H3zM6.6 10l1.7-5.3a1 1 0 0 1 1.3-.6L12 5l2.4-.9a1 1 0 0 1 1.3.6l1.7 5.3z"/><path fill-rule="evenodd" d="M7.5 13.2a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 0 0 0-6.2zm0 1.6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM16.5 13.2a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 0 0 0-6.2zm0 1.6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/><path d="M10.4 15.7h3.2v1.3h-3.2z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9.4 6 8 7.4l4.6 4.6L8 16.6 9.4 18l6-6z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0z"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99zM21 9l-3.99-4v3H10v2h7.01v3z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10.1 15.6 11.5 17l5-5-5-5-1.4 1.4 2.6 2.6H3v2h9.7zM19 3H5a2 2 0 0 0-2 2v4h2V5h14v14H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><path d="M15 1H9v2h6zm-4 13h2V8h-2zm8-6.6 1.4-1.4c-.4-.5-.9-1-1.4-1.4L17.6 6A9 9 0 1 0 19 7.4zM12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="eyebrow">Skipii · GitHub #103 · Claude's two options</div>
+  <h1>Two people, one phone</h1>
+  <p class="lede">A couple shares one phone and wants <b>both Google accounts in Skipii</b>, switching in a tap. A second person asked for <b>guest mode</b>: watch something without it changing your recommendations, and without signing out. Below are two different ways to do both.</p>
+  <div class="facts">
+    <div class="fact"><h3>Switching</h3><p><span class="who ok">easy</span>Each account keeps its own sign-in on the phone, locked like today. Switching just changes which one Skipii uses, so nobody types a password again.</p></div>
+    <div class="fact"><h3>Adding someone</h3><p><span class="who ok">easy</span>Google's own sign-in page opens fresh, the same page you used the first time.</p></div>
+    <div class="fact"><h3>Guest, two kinds</h3><p><b>Signed out guest:</b> YouTube doesn't know who you are, but gives a new visitor no Home feed. <b>Paused guest:</b> you still see your feeds, but Skipii sends nothing back.</p></div>
+    <div class="fact"><h3>Who sees what</h3><p>Today resume spots, search history, watched marks, the queue, bells, muted words and downloads are shared by everyone. Each option below splits some of them per person.</p></div>
+  </div>
+
+  <!-- ================= OPTION A ================= -->
+  <section class="opt">
+    <div class="optlabel"><b>A</b>Profiles · "Who's watching?"</div>
+    <h2>Each person gets their own Skipii</h2>
+    <p class="lede">Like a family TV app. Every person is a <b>profile</b> with their own account, history, queue, bells and settings (even the theme). Hold your picture to switch. Guest is its own profile that <b>signs out completely</b> and forgets everything when you leave.</p>
+
+    <div class="shots">
+
+      <!-- A1 who's watching -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="who-scr">
+              <div class="brand"><svg><use href="#i-play"/></svg></div>
+              <h3>Who's watching?</h3>
+              <div class="grid2">
+                <div class="ppl sel"><div class="pa pO s84">O</div>Omar<small>Last here</small></div>
+                <div class="ppl"><div class="pa pS s84">S</div>Sara<small><svg style="display:inline;width:10px;height:10px;vertical-align:-1px"><use href="#i-lock"/></svg> Locked</small></div>
+                <div class="ppl"><div class="pa pG s84"><svg><use href="#i-guest"/></svg></div>Guest<small>Signed out</small></div>
+                <div class="ppl"><div class="pa pAdd s84"><svg><use href="#i-plus"/></svg></div>Add<small>&nbsp;</small></div>
+              </div>
+              <div class="askrow"><div class="tx"><b>Ask when Skipii opens</b><span>Off: Skipii opens as whoever used it last.</span></div><div class="sw"></div></div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>1</i>Opening Skipii</b><span>Only on a shared phone with the switch on. Tap a face and that person's Home rises in. A locked profile asks for the phone's own fingerprint or PIN.</span></div>
+      </div>
+
+      <!-- A2 hold avatar -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div style="width:32px"></div></div>
+            <div class="uchips"><span class="on">All</span><span>Music</span><span>Gaming</span><span>Podcasts</span></div>
+            <div class="vc"><div class="th g2"><span class="du">18:22</span></div><div class="mt"><div class="av a1"></div><div><div class="vt">I biked across Portugal in 9 days</div><div class="vm">Long Roads · 410K views · 2 days ago</div></div></div></div>
+            <div class="vc"><div class="th g4"><span class="du">9:04</span></div></div>
+          </div>
+          <div class="scrim"></div>
+          <div class="hold"></div>
+          <div class="raised"><div class="pa pO s32">O</div></div>
+          <div class="drop">
+            <div class="dh">Switch to</div>
+            <div class="row">
+              <div class="ppl sel"><div class="pa pO s48">O</div>Omar</div>
+              <div class="ppl"><div class="pa pS s48">S</div>Sara</div>
+              <div class="ppl"><div class="pa pG s48"><svg><use href="#i-guest"/></svg></div>Guest</div>
+              <div class="ppl"><div class="pa pAdd s48"><svg><use href="#i-plus"/></svg></div>Add</div>
+            </div>
+            <div class="foot"><span><svg><use href="#i-gear"/></svg>Settings</span><span><svg><use href="#i-swap"/></svg>Manage</span></div>
+          </div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>2</i>Hold your picture</b><span>A tap still opens Settings, as today. Holding it drops this card out of the picture with a little bounce. Slide your finger onto a face and let go to switch, all in one move.</span></div>
+      </div>
+
+      <!-- A3 after switch -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div class="pa pS s32">S</div></div>
+            <div class="uchips"><span class="on">All</span><span>Cooking</span><span>Pilates</span><span>Travel</span></div>
+            <div class="vc"><div class="th g3"><span class="du">24:10</span></div><div class="mt"><div class="av a3"></div><div><div class="vt">One-pan lemon chicken, three ways</div><div class="vm">Kitchen Hours · 1.2M views · 5 days ago</div></div></div></div>
+            <div class="vc"><div class="th g1"><span class="du">12:48</span></div></div>
+          </div>
+          <div class="toast"><div class="pa pS s32">S</div>Now watching as Sara</div>
+          <div class="mini"><div class="th g2"></div><div class="tx"><b>20-minute morning stretch</b><span>Sara's · paused at 6:12</span></div><i><svg><use href="#i-play"/></svg></i></div>
+          <div class="vig"></div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>3</i>Sara's Skipii, instantly</b><span>Omar's video pauses and is kept for him. Sara gets her own Home, her own theme and the mini-player she left: her own video, paused where she stopped.</span></div>
+      </div>
+
+      <!-- A4 guest home -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="pa pG s32"><svg><use href="#i-guest"/></svg></div></div>
+            <div class="gstrip"><svg><use href="#i-guest"/></svg><div class="tx"><b>Guest</b>Signed out. Forgotten when you leave.</div><span class="end">Leave</span></div>
+            <div class="bigsearch"><svg><use href="#i-search"/></svg>What do you want to watch?</div>
+            <div class="topics"><span>Music</span><span>News</span><span>Football</span><span>Cooking</span><span>Gaming</span><span>Science</span></div>
+            <div class="sect">Shorts<small>for anyone</small></div>
+            <div class="shrow"><div class="g2"></div><div class="g4"></div><div class="g1"></div></div>
+          </div>
+          <div class="vig"></div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>4</i>Guest Home</b><span>YouTube gives a brand-new visitor no Home feed, so guest Home starts with search: topic chips run a search, and Shorts work without an account. Subscriptions and Library say "Not in guest".</span></div>
+      </div>
+
+      <!-- A5 add a person -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="pgh"><div class="circ"><svg><use href="#i-back"/></svg></div><h3>Add a person</h3></div>
+            <div style="display:flex;justify-content:center;padding:14px 0 10px"><div class="pa pS s84">S</div></div>
+            <div class="lbl">Name</div>
+            <div class="field">Sara<i></i></div>
+            <div class="lbl">Colour</div>
+            <div class="swatches"><div class="pO"></div><div class="pS on"></div><div style="background:linear-gradient(135deg,#c3e88d,#2e7d32)"></div><div style="background:linear-gradient(135deg,#d6a2e8,#6a3d9a)"></div><div style="background:linear-gradient(135deg,#ffe082,#ef6c00)"></div></div>
+            <div style="height:26px"></div>
+            <div class="bigbtn p"><span class="g">G</span>Sign in with Google</div>
+            <div style="height:8px"></div>
+            <div class="bigbtn t">Continue without an account</div>
+            <div class="hint">Google's own sign-in page opens. Your picture from Google replaces the colour once you're in.</div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>5</i>Adding Sara</b><span>A name and a colour, then Google's page. Someone without a Google account can still have a profile: their own history and queue on this phone, no feeds.</span></div>
+      </div>
+
+      <!-- A6 settings people -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="pgh"><div class="circ"><svg><use href="#i-back"/></svg></div><h3>People</h3></div>
+            <div class="joined">
+              <div class="jr cur"><div class="pa pO s40">O</div><div class="tx"><b>Omar</b><span>omar.a@gmail.com · you</span></div><div class="chk"><svg><use href="#i-check"/></svg></div></div>
+              <div class="jr"><div class="pa pS s40">S</div><div class="tx"><b>Sara</b><span>sara.h@gmail.com · locked</span></div><svg class="chev"><use href="#i-chev"/></svg></div>
+              <div class="jr"><div class="pa pG s40"><svg><use href="#i-guest"/></svg></div><div class="tx"><b>Guest</b><span>Signed out, nothing kept</span></div><svg class="chev"><use href="#i-chev"/></svg></div>
+            </div>
+            <div class="lbl">Kept separately for each person</div>
+            <div class="minirow"><span>Account</span><span>Watch history</span><span>Resume spots</span><span>Search history</span><span>Queue</span><span>Bells</span><span>Muted words</span><span>Groups</span><span>Theme</span><span>Speed &amp; captions</span></div>
+            <div class="lbl">Shared</div>
+            <div class="minirow"><span class="sh">Downloads</span><span class="sh">Language</span><span class="sh">Updates</span></div>
+            <div class="lbl">On this phone</div>
+            <div class="joined">
+              <div class="jr"><div class="tx"><b>Ask when Skipii opens</b><span>Shows "Who's watching?"</span></div><div class="sw s"></div></div>
+              <div class="jr"><div class="tx"><b>Lock my profile</b><span>Fingerprint or the phone's PIN to switch to you</span></div><div class="sw s off"></div></div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>6</i>Settings › People</b><span>Replaces today's Account page. Open a person to sign them out, rename, or remove them from this phone. Downloads stay shared so nobody saves the same video twice.</span></div>
+      </div>
+
+      <!-- A7 notifications -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="shade-scr">
+            <div class="qs"><div></div><div></div><div></div><div></div></div>
+            <div class="nt top"><div class="ico"><svg><use href="#i-play"/></svg><div class="pa pS" style="width:16px;height:16px;font-size:8px">S</div></div><div class="tx"><div class="app"><b>Skipii</b> · for Sara · 4 min</div><div class="t">Kitchen Hours: One-pan lemon chicken, three ways</div><div class="th g3"></div></div></div>
+            <div class="nt bot"><div class="ico"><svg><use href="#i-play"/></svg><div class="pa pO" style="width:16px;height:16px;font-size:8px">O</div></div><div class="tx"><div class="app"><b>Skipii</b> · for Omar · 12 min</div><div class="t">Long Roads: I biked across Portugal in 9 days</div></div></div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>7</i>Everyone's bells, labelled</b><span>Each person's belled channels notify, with their face on the icon and "for Sara". Tapping one switches to Sara and plays it. (Setting: only the person using Skipii.)</span></div>
+      </div>
+
+    </div>
+
+    <div class="notes">
+      <div class="note"><h3>What you get</h3><ul>
+        <li><b>A clean split</b>: nobody sees the other's history, searches, queue or "keep watching".</li>
+        <li>Each person's <b>own look</b>: theme, speed and captions follow them.</li>
+        <li><b>Guest is truly anonymous</b>: YouTube doesn't know who's watching, and the phone forgets it.</li>
+        <li>A profile can be <b>locked</b> with the phone's own fingerprint or PIN.</li>
+      </ul></div>
+      <div class="note"><h3>What it costs</h3><ul>
+        <li><b>Guest has no Home recommendations</b>, only search, topics and Shorts.</li>
+        <li><b>The biggest change</b>: almost everything Skipii keeps on the phone has to be split per person.</li>
+        <li>Switching pauses the video. Fine for two people, slower if you switch just to like something.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <!-- ================= OPTION B ================= -->
+  <section class="opt">
+    <div class="optlabel"><b>B</b>Quick switch · guest pauses your account</div>
+    <h2>One Skipii, a few accounts, a pause button</h2>
+    <p class="lede">Lighter. The app stays one app: theme, speed and settings are shared. Only <b>account things</b> (feeds, history, bells) follow the account. Your picture opens a <b>switcher sheet</b> like Google's own apps, and you can <b>swipe it</b> to flip. Guest mode is a <b>switch</b>: you keep your own Home, but nothing you watch goes back to YouTube.</p>
+
+    <div class="shots">
+
+      <!-- B1 sheet -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div class="pa pO s32">O</div></div>
+            <div class="uchips"><span class="on">All</span><span>Music</span><span>Gaming</span><span>Podcasts</span></div>
+            <div class="vc"><div class="th g2"><span class="du">18:22</span></div><div class="mt"><div class="av a1"></div><div><div class="vt">I biked across Portugal in 9 days</div><div class="vm">Long Roads · 410K views · 2 days ago</div></div></div></div>
+          </div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <div class="handle"></div>
+            <div class="who"><div class="pa pO s48">O</div><div class="tx"><b>Omar</b><span>omar.a@gmail.com</span></div></div>
+            <div class="joined">
+              <div class="jr"><div class="pa pS s32">S</div><div class="tx"><b>Switch to Sara</b><span>sara.h@gmail.com</span></div></div>
+              <div class="jr"><div class="pa pAdd s32"><svg><use href="#i-plus"/></svg></div><div class="tx"><b>Add another account</b></div></div>
+            </div>
+            <div style="height:8px"></div>
+            <div class="joined">
+              <div class="jr"><div class="ic" style="background:var(--gc);color:var(--on-gc)"><svg><use href="#i-guest"/></svg></div><div class="tx"><b>Guest mode</b><span>Nothing you watch is saved to Omar's account</span></div><div class="sw s off"></div></div>
+              <div class="jr"><div class="ic"><svg><use href="#i-gear"/></svg></div><div class="tx"><b>Settings</b></div><svg class="chev"><use href="#i-chev"/></svg></div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>1</i>Tap your picture</b><span>A short sheet instead of going straight to Settings (Settings is one row down). Switch, add an account, or turn guest mode on.</span></div>
+      </div>
+
+      <!-- B2 swipe -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div class="avstack"><div class="pa pO s32" style="left:-14px;opacity:.45;transform:scale(.8)">O</div><div class="pa pS s32" style="left:4px">S</div></div></div>
+            <div class="uchips ghost"><span class="on">All</span><span>Cooking</span><span>Pilates</span><span>Travel</span></div>
+            <div class="vc ghost"><div class="th g3"><span class="du">24:10</span></div><div class="mt"><div class="av a3"></div><div><div class="vt">One-pan lemon chicken, three ways</div><div class="vm">Kitchen Hours · 1.2M views</div></div></div></div>
+            <div class="vc ghost"><div class="th g1"></div></div>
+          </div>
+          <div class="peek"><div class="pa pS s32" style="width:24px;height:24px;font-size:10px">S</div>Sara</div>
+          <div class="arrowcap"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg>swipe</div>
+          <div class="mini"><div class="th g2"></div><div class="tx"><b>I biked across Portugal in 9 days</b><span>Long Roads · keeps playing</span></div><i><svg><use href="#i-pause"/></svg></i></div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>2</i>Or swipe it</b><span>Swipe sideways on your picture: the next account slides in with its name, and Home fades over to hers. The video keeps playing and counts for Sara from here on.</span></div>
+      </div>
+
+      <!-- B3 guest on -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div class="pa pO s32">O<span class="badge"><svg><use href="#i-guest"/></svg></span></div></div>
+            <div class="gstrip"><svg><use href="#i-guest"/></svg><div class="tx"><b>Guest mode</b>Your Home, but nothing goes back to YouTube.</div><span class="end">Turn off</span></div>
+            <div class="vc"><div class="th g2"><span class="du">18:22</span></div><div class="mt"><div class="av a1"></div><div><div class="vt">I biked across Portugal in 9 days</div><div class="vm">Long Roads · 410K views · 2 days ago</div></div></div></div>
+            <div class="vc"><div class="th g4"><span class="du">9:04</span></div></div>
+          </div>
+          <div class="vig"></div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>3</i>Guest mode on</b><span>Omar's Home, Subscriptions and playlists still show. Videos you play, searches and Shorts go to YouTube without your account, so your history and recommendations stay as they were. A small badge sits on your picture.</span></div>
+      </div>
+
+      <!-- B4 player in guest -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb blk"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="vid g4"></div>
+            <div class="det">
+              <div class="ttl">Every way to cook an egg, ranked</div>
+              <div class="sub2">2.1M views · 1 week ago</div>
+              <span class="gchip"><svg><use href="#i-guest"/></svg>Guest · not in your history</span>
+              <div class="chan"><div class="av a2"></div><b>Kitchen Hours<small>1.8M subscribers</small></b><span class="subd">Subscribe</span></div>
+              <div class="acts"><span class="act" style="background:var(--pc);color:var(--on-pc)"><svg><use href="#i-like"/></svg>48K</span><span class="act"><svg><use href="#i-share"/></svg>Share</span><span class="act"><svg><use href="#i-down"/></svg>Save</span></div>
+            </div>
+          </div>
+          <div class="ask"><b>Like this as Omar?</b><span>Likes, subscribes and saves go to your account, and YouTube learns from them.</span><div class="btns"><i>Not now</i><i class="p">Like</i></div></div>
+          <div class="pb"><div class="pbi side"><svg><use href="#i-head"/></svg></div><div class="pbi sk"><svg><use href="#i-rw"/></svg><i>10</i></div><div class="pbi pp"><svg><use href="#i-pause"/></svg></div><div class="pbi sk fw"><svg><use href="#i-rw"/></svg><i>10</i></div><div class="pbi side"><svg><use href="#i-more"/></svg></div><div class="line"><b style="width:30%"></b></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>4</i>Liking asks first</b><span>A like is a signal too, so in guest mode it asks once per video. Resume spots for guest videos stay on the phone only and go when guest mode ends.</span></div>
+      </div>
+
+      <!-- B5 settings account -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="scr">
+            <div class="pgh"><div class="circ"><svg><use href="#i-back"/></svg></div><h3>Accounts</h3></div>
+            <div class="joined">
+              <div class="jr cur"><div class="pa pO s40">O</div><div class="tx"><b>Omar</b><span>Full sync · in use</span></div><div class="chk"><svg><use href="#i-check"/></svg></div></div>
+              <div class="jr"><div class="pa pS s40">S</div><div class="tx"><b>Sara</b><span>Full sync</span></div><svg class="chev"><use href="#i-chev"/></svg></div>
+              <div class="jr"><div class="pa pAdd s40"><svg><use href="#i-plus"/></svg></div><div class="tx"><b>Add account</b></div></div>
+            </div>
+            <div class="lbl">Guest mode</div>
+            <div class="joined">
+              <div class="jr"><div class="ic" style="background:var(--gc);color:var(--on-gc)"><svg><use href="#i-timer"/></svg></div><div class="tx"><b>Turn off by itself</b><div class="chip3"><span class="on">When I leave</span><span>After 1 h</span><span>Never</span></div></div></div>
+              <div class="jr"><div class="ic" style="background:var(--gc);color:var(--on-gc)"><svg><use href="#i-hist"/></svg></div><div class="tx"><b>Keep nothing on the phone</b><span>No search history or resume spots while it's on</span></div><div class="sw s"></div></div>
+            </div>
+            <div class="lbl">Follows each account</div>
+            <div class="minirow"><span>Feeds</span><span>History</span><span>Search history</span><span>Resume spots</span><span>Bells</span><span>Muted words</span><span>Groups</span></div>
+            <div class="lbl">Shared</div>
+            <div class="minirow"><span class="sh">Queue</span><span class="sh">Downloads</span><span class="sh">Theme</span><span class="sh">Speed &amp; captions</span><span class="sh">Everything else</span></div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>5</i>Settings › Accounts</b><span>Today's Account page, now with a list. "When I leave" means guest turns off once Skipii is closed or put away, so you never forget it's on. Open an account to sign it out.</span></div>
+      </div>
+
+      <!-- B6 notifications -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="bt"></span></div>
+          <div class="shade-scr">
+            <div class="qs"><div></div><div></div><div></div><div></div></div>
+            <div class="nt"><div class="ico"><svg><use href="#i-play"/></svg></div><div class="tx"><div class="app"><b>Skipii</b> · sara.h@gmail.com · 4 min</div><div class="t">Kitchen Hours: One-pan lemon chicken, three ways</div><div class="th g3"></div></div></div>
+            <div style="height:10px"></div>
+            <div class="nt"><div class="ico"><svg><use href="#i-play"/></svg></div><div class="tx"><div class="app"><b>Skipii</b> · omar.a@gmail.com · 12 min</div><div class="t">Long Roads: I biked across Portugal in 9 days</div></div></div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>6</i>Bells for every account</b><span>Labelled with the account's address, the way Gmail does it. Tapping one plays the video; it doesn't switch accounts unless you ask.</span></div>
+      </div>
+
+    </div>
+
+    <div class="notes">
+      <div class="note"><h3>What you get</h3><ul>
+        <li><b>Guest mode keeps your Home.</b> This is what the comment asked for: watch freely without signing out.</li>
+        <li><b>Quick</b>: a swipe on your picture switches, and the video doesn't stop.</li>
+        <li><b>Smaller change</b>: settings stay as they are; only account things split.</li>
+      </ul></div>
+      <div class="note"><h3>What it costs</h3><ul>
+        <li><b>Less private between two people</b>: theme, queue and downloads are shared, and there's no lock.</li>
+        <li>YouTube still sees that <b>you opened your Home</b> in guest mode. It just doesn't see what you watched or searched.</li>
+        <li>No "Who's watching?" on open: the app opens on the last account used.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <!-- ================= COMPARE ================= -->
+  <section class="opt">
+    <div class="optlabel">Side by side</div>
+    <h2>A or B</h2>
+    <div class="cmpwrap"><table class="cmp">
+      <thead><tr><th></th><th>A · Profiles</th><th>B · Quick switch</th></tr></thead>
+      <tbody>
+        <tr><th>How you switch</th><td>Hold your picture, slide onto a face. Optional "Who's watching?" on open.</td><td>Tap your picture for a sheet, or swipe it sideways.</td></tr>
+        <tr><th>The playing video</th><td>Pauses and stays with its owner. The new person gets their own mini-player.</td><td>Keeps playing and counts for the new account from then on.</td></tr>
+        <tr><th>Guest mode</th><td>A signed-out profile. Starts with search, topics and Shorts. Forgotten on leaving.</td><td>A switch on your own account. You keep your Home; nothing goes back to YouTube.</td></tr>
+        <tr><th>Kept per person</th><td>Nearly everything, including theme, speed, captions and the queue.</td><td>Account things only: feeds, history, searches, resume spots, bells, muted words.</td></tr>
+        <tr><th>Privacy</th><td>Optional lock per profile (fingerprint or phone PIN).</td><td>None between accounts.</td></tr>
+        <tr><th>Notifications</th><td>Everyone's, with their face. Tap switches to them.</td><td>Everyone's, with the address. Tap just plays.</td></tr>
+        <tr><th>Work</th><td>Large: most of what Skipii stores must be split.</td><td>Medium.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="pick">
+      <h3>My pick: A's switching with B's guest mode</h3>
+      <p>For a couple, A's profiles fit best: separate "keep watching", separate queue, and a lock if you want it. But B's guest mode is closer to what the commenter asked for: <b>keep your Home, just stop it learning</b>. A signed-out guest gets an almost empty Home from YouTube. If you agree, the build would be: profiles, hold-to-switch, "Who's watching?" as an option, and guest mode as a switch inside each profile.</p>
+    </div>
+  </section>
+</div>

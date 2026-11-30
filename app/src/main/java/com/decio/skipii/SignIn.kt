@@ -67,6 +67,8 @@ fun SignInScreen(onDone: () -> Unit, onCancel: () -> Unit) {
     val scope = rememberCoroutineScope()
     var finishing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // A Google account with several YouTube channels (brand channels): which one this person is.
+    var channels by remember { mutableStateOf<List<YouTubeChannel>?>(null) }
 
     Column(Modifier.fillMaxSize().background(c.surface).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -106,10 +108,10 @@ fun SignInScreen(onDone: () -> Unit, onCancel: () -> Unit) {
                                 finishing = true
                                 scope.launch {
                                     runCatching { Account.completeSignIn(header) }
-                                        .onSuccess {
+                                        .onSuccess { list ->
                                             cookies.removeAllCookies(null)
                                             cookies.flush()
-                                            onDone()
+                                            if (list.size > 1) channels = list else onDone()
                                         }
                                         .onFailure {
                                             finishing = false
@@ -122,7 +124,23 @@ fun SignInScreen(onDone: () -> Unit, onCancel: () -> Unit) {
                     }
                 },
             )
-            if (finishing || error != null) {
+            val choices = channels
+            if (choices != null) {
+                val current = choices.firstOrNull { it.selected } ?: choices.first()
+                Column(
+                    Modifier.fillMaxSize().background(c.surface).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(stringResource(R.string.people_channel_title), fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
+                    Text(
+                        stringResource(R.string.people_channel_line), color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
+                    )
+                    ChannelChooser(People.activeId, current, preloaded = choices, onPick = { channel -> PeopleUi.channelTo = channel; onDone() })
+                    Spacer(Modifier.height(18.dp))
+                    PillButton(stringResource(R.string.people_channel_keep, current.name), onDone)
+                }
+            } else if (finishing || error != null) {
                 Column(
                     Modifier.fillMaxSize().background(c.surface).padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -143,15 +161,19 @@ fun SignInScreen(onDone: () -> Unit, onCancel: () -> Unit) {
     }
 }
 
-/** Account button in the headers: the avatar when signed in, a person icon otherwise. */
+/**
+ * Account button in the headers: the person using Skipii (their Google picture, else their face; the guest's
+ * glyph), or a person icon on a phone with one person who isn't signed in. Tap = Settings; hold = switch
+ * people ([personHold], PeopleUi.kt).
+ */
 @Composable
 fun AccountAction(onClick: () -> Unit) {
-    val profile = Account.profile
-    if (profile == null) {
-        CircleAction(Icons.Rounded.AccountCircle, stringResource(R.string.ui_sign_in), onClick)
-    } else {
-        Box(Modifier.size(44.dp).pressable(onClick = onClick), contentAlignment = Alignment.Center) {
-            ChannelAvatar(profile.avatar, profile.name, size = 40)
+    val c = MaterialTheme.colorScheme
+    val face = Account.signedIn || People.shared || People.isGuest
+    Box(Modifier.size(44.dp).personHold(onClick), contentAlignment = Alignment.Center) {
+        if (face) PersonAvatar(People.active, 40)
+        else Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.AccountCircle, stringResource(R.string.ui_sign_in), tint = c.onSurface, modifier = Modifier.size(22.dp))
         }
     }
 }

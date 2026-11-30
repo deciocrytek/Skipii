@@ -58,6 +58,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -110,6 +114,7 @@ import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
@@ -205,7 +210,8 @@ enum class SettingsPage(@StringRes val titleRes: Int, val icon: ImageVector) {
     Language(R.string.language_title, Icons.Rounded.Translate),
     Notifications(R.string.settings_notifications, Icons.Rounded.Notifications),
     About(R.string.settings_about, Icons.Rounded.Info),
-    Account(R.string.settings_account, Icons.Rounded.Person),
+    // Everyone on this phone and each one's Google account (People.kt, GitHub #103); was "Account".
+    Account(R.string.people_title, Icons.Rounded.Group),
 }
 
 private val BarHeight = 64.dp
@@ -318,7 +324,7 @@ fun SettingsScreen(
                     SettingsPage.Language -> LanguagePage()
                     SettingsPage.Notifications -> NotificationsPage(player)
                     SettingsPage.About -> AboutPage(player)
-                    SettingsPage.Account -> AccountPage(onSignIn, onSignedOut)
+                    SettingsPage.Account -> PeoplePage(onSignIn, onSignedOut)
                 }
             }
         }
@@ -616,11 +622,13 @@ private fun FrontPage(player: PlayerState, entered: Boolean, selected: SettingsP
     DeveloperCard(player, Modifier.padding(top = 24.dp).riseIn(entered, 7))
 }
 
-/** Ledgii's account card: primary container, the avatar, who's signed in, a chevron into Account. */
+/** Ledgii's account card: primary container, the person using Skipii and their account, a chevron into People. */
 @Composable
 private fun AccountCard(onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val profile = Account.profile
+    val person = People.active
+    // One person, never signed in: the card still invites signing in, as before people.
+    val face = Account.signedIn || People.shared || People.isGuest
     Row(
         Modifier
             .padding(top = 14.dp)
@@ -631,8 +639,8 @@ private fun AccountCard(onClick: () -> Unit) {
             .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (profile != null) {
-            ChannelAvatar(profile.avatar, profile.name, size = 56)
+        if (face) {
+            PersonAvatar(person, 56)
         } else {
             Box(Modifier.size(56.dp).clip(CircleShape).background(c.surfaceContainer), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Person, null, tint = c.primary, modifier = Modifier.size(30.dp))
@@ -641,13 +649,18 @@ private fun AccountCard(onClick: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                profile?.name ?: stringResource(R.string.ui_sign_in),
+                if (face) person.displayName else stringResource(R.string.ui_sign_in),
                 color = c.onPrimaryContainer, fontWeight = FontWeight.Bold, fontSize = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(5.dp))
             Text(
-                if (profile != null) stringResource(R.string.settings_full_sync) else stringResource(R.string.ui_account_pitch_title),
+                when {
+                    People.isGuest -> stringResource(R.string.people_guest_line)
+                    Account.signedIn -> stringResource(R.string.settings_full_sync)
+                    People.shared -> stringResource(R.string.people_no_google)
+                    else -> stringResource(R.string.ui_account_pitch_title)
+                },
                 color = c.onPrimaryContainer.copy(alpha = 0.75f), fontSize = 12.5.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -804,7 +817,7 @@ private fun IconSquare(icon: ImageVector) {
  * it starts true, so nothing rises.
  */
 @Composable
-private fun rememberEntered(): androidx.compose.runtime.State<Boolean> {
+internal fun rememberEntered(): androidx.compose.runtime.State<Boolean> {
     val reduced = rememberReducedMotion()
     val entered = remember { mutableStateOf(reduced) }
     LaunchedEffect(Unit) { entered.value = true }
@@ -812,7 +825,7 @@ private fun rememberEntered(): androidx.compose.runtime.State<Boolean> {
 }
 
 /** Moodii's riseIn: fades in and rises 26 dp into place, [order] × 70 ms after the page appears. */
-private fun Modifier.riseIn(entered: Boolean, order: Int): Modifier = composed {
+internal fun Modifier.riseIn(entered: Boolean, order: Int): Modifier = composed {
     val progress by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
         animationSpec = tween(620, delayMillis = 70 * order, easing = MoodiiDecelerate),
@@ -966,7 +979,8 @@ private fun summaryOf(page: SettingsPage): String = when (page) {
         AppUpdate.available?.let { stringResource(R.string.settings_update_available, it.version) },
         if (CrashLog.unshared) stringResource(R.string.settings_crash_tile) else null,
     ).joinDots()
-    SettingsPage.Account -> Account.profile?.let { p -> listOfNotNull(p.name, p.handle).joinDots() } ?: stringResource(R.string.ui_account_pitch_title)
+    SettingsPage.Account -> if (People.shared || People.isGuest) People.list.map { it.displayName }.joinDots()
+        else Account.profile?.let { p -> listOfNotNull(p.name, p.handle).joinDots() } ?: stringResource(R.string.ui_account_pitch_title)
 }
 
 @Composable
@@ -1053,7 +1067,10 @@ private fun entries(): List<Entry> = buildList {
     val nt = SettingsPage.Notifications
     add(Entry(nt, "system", str(R.string.settings_system_notifications), listOf(str(R.string.settings_system_notifications_line))))
     Bells.on.values.forEach { ch -> ch.name?.let { add(Entry(nt, "bell_${ch.id}", it, listOf(str(R.string.settings_bell_line)))) } }
-    add(Entry(SettingsPage.Account, "account", str(if (Account.signedIn) R.string.ui_sign_out else R.string.ui_sign_in), listOfNotNull(Account.profile?.name, "Google")))
+    val pp = SettingsPage.Account
+    add(Entry(pp, "account", str(if (Account.signedIn) R.string.ui_sign_out else R.string.ui_sign_in), listOfNotNull(Account.profile?.name, "Google", str(R.string.settings_account), str(R.string.people_channel_switch), "YouTube")))
+    add(Entry(pp, "people_add", str(R.string.people_add_person), listOf(str(R.string.people_guest), str(R.string.people_switch_to), str(R.string.people_kept_title))))
+    add(Entry(pp, "notify_everyone", str(R.string.people_notify_title), listOf(str(R.string.people_notify_everyone), str(R.string.people_notify_active))))
     val ab = SettingsPage.About
     add(Entry(ab, "version", str(R.string.settings_version, BuildConfig.VERSION_NAME), listOf(str(R.string.settings_checking))))
     add(Entry(ab, "crash", str(R.string.settings_crash_title), listOf(str(R.string.settings_crash_none), str(R.string.settings_crash_saved))))
@@ -2045,15 +2062,45 @@ private fun NotificationsPage(player: PlayerState) {
     }
 }
 
+/**
+ * Settings › People (was Account; docs/design/accounts-claude.html A6): everyone on this phone, the guest and
+ * Add; the active person's Google account and which of its YouTube channels they are; what each person keeps to
+ * themselves; whose bells notify. A person's row opens their sheet ([PersonSheet]: name, colour, switch, sign out, lock, remove).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccountPage(onSignIn: () -> Unit, onSignedOut: () -> Unit) {
+private fun PeoplePage(onSignIn: () -> Unit, onSignedOut: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val profile = Account.profile
+    val activity = LocalContext.current.findActivity() ?: return
+    val everyone = People.list
+    var switchingChannel by remember { mutableStateOf(false) }
     Spacer(Modifier.height(14.dp))
-    if (profile == null) {
-        Joined(1) { _, shape ->
+    Joined(everyone.size + 2) { i, shape ->
+        when {
+            i < everyone.size -> PersonRow(everyone[i], shape, key = "person_${everyone[i].id}") { PeopleUi.managing = everyone[i].id }
+            i == everyone.size -> PersonRow(People.guest, shape, key = "person_guest") { PeopleUi.request(activity, People.guest) }
+            else -> SettingBox("people_add", shape, Modifier.pressable(pressedScale = 0.98f) { PeopleUi.adding = true }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(c.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(stringResource(R.string.people_add_person), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+            }
+        }
+    }
+
+    GroupLabel(stringResource(R.string.people_google_title, People.active.displayName))
+    val profile = Account.profile
+    when {
+        People.isGuest -> Joined(1) { _, shape ->
+            SettingBox("account", shape) {
+                Text(stringResource(R.string.people_guest_google), color = c.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+            }
+        }
+        profile == null -> Joined(1) { _, shape ->
             SettingBox("account", shape, padding = 20.dp) {
-                // The pitch's title is already the page's line, right above.
                 Text(stringResource(R.string.ui_account_pitch_body), color = c.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
                 Spacer(Modifier.height(18.dp))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -2061,28 +2108,112 @@ private fun AccountPage(onSignIn: () -> Unit, onSignedOut: () -> Unit) {
                 }
             }
         }
-        return
+        else -> Joined(2) { i, shape ->
+            if (i == 0) {
+                SettingBox("account", shape, padding = 20.dp) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        ChannelAvatar(profile.avatar, profile.name, size = 72)
+                        Spacer(Modifier.height(12.dp))
+                        Text(profile.name, fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, textAlign = TextAlign.Center)
+                        profile.handle?.let { Text(it, color = c.onSurfaceVariant, fontSize = 14.sp) }
+                        Account.googleAccount?.let { Text(it, color = c.onSurfaceVariant, fontSize = 13.sp) }
+                        Spacer(Modifier.height(18.dp))
+                        // A Google account can have several YouTube channels (brand channels): which one this person is.
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PillButton(stringResource(R.string.people_channel_switch), { switchingChannel = true }, Icons.Rounded.SwitchAccount)
+                            PillButton(stringResource(R.string.ui_sign_out), { Account.signOut(); onSignedOut() }, Icons.AutoMirrored.Rounded.Logout)
+                        }
+                    }
+                }
+            } else {
+                SettingBox("sync", shape) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Rounded.Sync, null, tint = c.primary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.settings_sync_note), color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+            }
+        }
     }
-    Joined(2) { i, shape ->
-        if (i == 0) {
-            SettingBox("account", shape, padding = 20.dp) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ChannelAvatar(profile.avatar, profile.name, size = 72)
-                    Spacer(Modifier.height(12.dp))
-                    Text(profile.name, fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, textAlign = TextAlign.Center)
-                    profile.handle?.let { Text(it, color = c.onSurfaceVariant, fontSize = 14.sp) }
-                    Spacer(Modifier.height(18.dp))
-                    PillButton(stringResource(R.string.ui_sign_out), { Account.signOut(); onSignedOut() }, Icons.AutoMirrored.Rounded.Logout)
-                }
+
+    GroupLabel(stringResource(R.string.people_kept_title))
+    Joined(1) { _, shape ->
+        SettingBox("kept", shape) {
+            KeptChips(
+                listOf(
+                    R.string.people_kept_account, R.string.people_kept_history, R.string.people_kept_resume, R.string.people_kept_search,
+                    R.string.people_kept_queue, R.string.people_kept_bells, R.string.people_kept_muted, R.string.people_kept_groups,
+                    R.string.people_kept_theme, R.string.people_kept_playback,
+                ),
+                shared = false,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(stringResource(R.string.people_shared_title), color = c.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            KeptChips(listOf(R.string.dl_title, R.string.language_title, R.string.people_shared_updates), shared = true)
+        }
+    }
+
+    GroupLabel(stringResource(R.string.people_on_this_phone))
+    Joined(1) { _, shape ->
+        ChipsSetting(
+            "notify_everyone", shape, stringResource(R.string.people_notify_title), stringResource(R.string.people_notify_line),
+            listOf(true to stringResource(R.string.people_notify_everyone), false to stringResource(R.string.people_notify_active)),
+            People.notifyEveryone,
+        ) { People.chooseNotifyEveryone(it) }
+    }
+    if (switchingChannel) ChannelSheet(onDismiss = { switchingChannel = false })
+    PeopleUi.managing?.let { id ->
+        PersonSheet(activity, id, onSignIn = onSignIn, onSignedOut = onSignedOut, onDismiss = { PeopleUi.managing = null })
+    }
+}
+
+@Composable
+private fun PersonRow(person: Person, shape: Shape, key: String, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val active = person.id == People.activeId
+    val line = when {
+        person.guest -> stringResource(R.string.people_guest_row_line)
+        active && Account.signedIn -> listOfNotNull(Account.profile?.name, Account.profile?.handle).joinDots()
+        person.googleName != null -> listOfNotNull(person.googleName, person.handle).joinDots()
+        else -> stringResource(R.string.people_no_google)
+    }.let { if (person.locked) listOf(it, stringResource(R.string.people_locked)).joinDots() else it }
+    SettingBox(key, shape, Modifier.pressable(pressedScale = 0.98f, onClick = onClick)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PersonAvatar(person, 44)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(person.displayName, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (active) listOf(stringResource(R.string.people_using_now), line).joinDots() else line,
+                    color = if (active) c.primary else c.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
-        } else {
-            SettingBox("sync", shape) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Rounded.Sync, null, tint = c.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.settings_sync_note), color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
-                }
-            }
+            Spacer(Modifier.width(10.dp))
+            if (active) CurrentCheck() else Icon(Icons.Rounded.ChevronRight, null, tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeptChips(labels: List<Int>, shared: Boolean) {
+    val c = MaterialTheme.colorScheme
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.forEach { res ->
+            Text(
+                stringResource(res),
+                color = if (shared) c.onSurfaceVariant else c.onSecondaryContainer,
+                fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(if (shared) c.surfaceContainerHighest else c.secondaryContainer)
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+            )
         }
     }
 }

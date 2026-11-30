@@ -112,6 +112,83 @@ class InnerTubeParseTest {
         assertTrue(chips.none { it.title == "Your custom feed" })
     }
 
+    /** Chip token keys identify categories and topics independently of display language. */
+    @Test fun homeChipKeys() {
+        val chips = InnerTube.parseHomeChips(fixture("home_chips"))
+        val byTitle = chips.associate { it.title to InnerTube.chipKey(it.token) }
+        assertEquals(null, byTitle["All"])
+        assertEquals("kind:15", byTitle["Music"])
+        assertEquals("kind:4", byTitle["Live"])
+        assertEquals("kind:1", byTitle["Recently uploaded"])
+        assertEquals("mid:/m/05bt6j", byTitle["Pop Rock"])
+        assertEquals("mid:/m/0403l3g", byTitle["Role-Playing Games"])
+        assertTrue("every non-selected chip decodes to a key", chips.drop(1).all { InnerTube.chipKey(it.token) != null })
+        assertEquals(null, InnerTube.chipKey("not-a-valid-token"))
+    }
+
+    /**
+     * Localized Home chips keep YouTube's translated titles, prefer the English response's tokens
+     * when matched by chip key, drop skipped chips (Live when off, Your custom feed) across
+     * languages, and fall back to English if the localized response had no chips.
+     */
+    @Test fun localizedHomeChips() {
+        val en = fixture("home_chips")
+        val enChips = InnerTube.parseHomeChips(en)
+        val musicTok = enChips.first { it.title == "Music" }.token!!
+        val liveTok = enChips.first { it.title == "Live" }.token!!
+        val popRockTok = enChips.first { it.title == "Pop Rock" }.token!!
+        val gamingTok = enChips.first { it.title == "Gaming" }.token!!
+        val scienceTok = enChips.first { it.title == "Science" }.token!!
+
+        // Build a Polish chip bar using distinct tokens where needed + a chip not in EN's kept set.
+        fun chipObj(title: String, selected: Boolean = false, token: String? = null) = JSONObject().put(
+            "chipCloudChipRenderer",
+            JSONObject().put("text", JSONObject().put("simpleText", title)).apply {
+                if (selected) put("isSelected", true)
+                if (token != null) put("navigationEndpoint", JSONObject().put("continuationCommand", JSONObject().put("token", token)))
+            },
+        )
+        fun barRoot(vararg items: JSONObject) = JSONObject().put(
+            "feedFilterChipBarRenderer",
+            JSONObject().put("contents", JSONArray().apply { items.forEach(::put) }),
+        )
+
+        // Add "Your custom feed" using Science's token in EN, and its Polish translation in PL.
+        val enWithPrompt = barRoot(
+            chipObj("All", selected = true),
+            chipObj("Music", token = musicTok),
+            chipObj("Pop Rock", token = popRockTok),
+            chipObj("Your custom feed", token = scienceTok),
+        )
+        val plRoot = barRoot(
+            chipObj("Wszystko", selected = true),
+            chipObj("Muzyka", token = musicTok),
+            chipObj("Na żywo", token = liveTok),
+            chipObj("Gry", token = gamingTok), // not in enWithPrompt -> keeps its own token
+            chipObj("Pop rock", token = popRockTok),
+            chipObj("Twój własny kanał", token = scienceTok), // matches EN "Your custom feed" key -> dropped
+        )
+
+        val merged = InnerTube.localizedHomeChips(enWithPrompt, plRoot)
+        assertEquals(listOf("Wszystko", "Muzyka", "Na żywo", "Gry", "Pop rock"), merged.map { it.title })
+        assertEquals(null, merged[0].token)
+        assertEquals(musicTok, merged[1].token)
+        assertEquals(gamingTok, merged[3].token)
+
+        // Live off: "Na żywo" (kind:4) is dropped even though enWithPrompt didn't include "Live".
+        LiveSetting.set(false)
+        try {
+            val noLive = InnerTube.localizedHomeChips(enWithPrompt, plRoot)
+            assertEquals(listOf("Wszystko", "Muzyka", "Gry", "Pop rock"), noLive.map { it.title })
+        } finally {
+            LiveSetting.set(true)
+        }
+
+        // Empty localized response falls back to the English chips.
+        val fallback = InnerTube.localizedHomeChips(enWithPrompt, JSONObject())
+        assertEquals(listOf("All", "Music", "Pop Rock"), fallback.map { it.title })
+    }
+
     /**
      * Live streams aren't played, so feeds leave them out: the HBO Max lockups badged LIVE /
      * "Now playing" on their thumbnails (movies.json) are live; a video whose channel is live right

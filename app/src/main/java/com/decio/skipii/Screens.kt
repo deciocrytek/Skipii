@@ -170,6 +170,8 @@ fun HomeScreen(
                 }
             }, scrollToTop = scrollToTop, indicatorTop = top, gridExtra = shortsCard)
             if (showFilters) FeedFiltersSheet(hidden = home.videos.count(FeedFilters::hides), onDismiss = { showFilters = false })
+        } else if (People.isGuest) {
+            GuestHome(lib.top, contentPadding.withTop(top), onOpen, onSearch = onSearch, scrollToTop = scrollToTop, indicatorTop = top)
         } else {
             LazyColumn(contentPadding = contentPadding.withTop(top)) {
                 item {
@@ -257,7 +259,8 @@ fun SubscriptionsScreen(
         } else {
             LazyColumn(contentPadding = contentPadding.withTop(top)) {
                 item {
-                    EmptyState(
+                    if (People.isGuest) GuestNotHere(stringResource(R.string.people_not_in_guest_subscriptions))
+                    else EmptyState(
                         icon = Icons.Rounded.Subscriptions,
                         title = stringResource(R.string.ui_subscriptions_signed_out_title),
                         body = stringResource(R.string.ui_subscriptions_signed_out_body),
@@ -456,7 +459,8 @@ fun LibraryScreen(
                 // Downloads work signed out too: on the phone, kept above the sign-in pitch.
                 item(key = "downloads") { DownloadsTile(onOpenDownloads, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
                 item {
-                    EmptyState(
+                    if (People.isGuest) GuestNotHere(stringResource(R.string.people_not_in_guest_library))
+                    else EmptyState(
                         icon = Icons.Rounded.VideoLibrary,
                         title = stringResource(R.string.ui_library_signed_out_title),
                         body = stringResource(R.string.ui_library_signed_out_body),

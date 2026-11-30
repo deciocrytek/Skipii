@@ -126,6 +126,24 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+    /** Android 8 (no BiometricPrompt): the phone's own screen-lock page for a locked person (PersonLock). */
+    private var credentialPassed: (() -> Unit)? = null
+    private var credentialFailed: (() -> Unit)? = null
+    private val credentialPage = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) credentialPassed?.invoke() else credentialFailed?.invoke()
+        credentialPassed = null
+        credentialFailed = null
+    }
+
+    fun confirmCredential(title: String, onFail: () -> Unit, onPass: () -> Unit) {
+        @Suppress("DEPRECATION")
+        val intent = getSystemService(android.app.KeyguardManager::class.java)?.createConfirmDeviceCredentialIntent(title, null)
+        if (intent == null) { onPass(); return }
+        credentialPassed = onPass
+        credentialFailed = onFail
+        credentialPage.launch(intent)
+    }
+
     /** Below Android 13 the picked language is applied per window (AppLanguage). */
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguage.wrap(newBase))
@@ -154,7 +172,15 @@ class MainActivity : ComponentActivity() {
         takeDownloadsIntent(intent)
         // Not when the window is rebuilt (the link was already handled; take() clears it anyway).
         if (savedInstanceState == null) IncomingLinks.take(intent)
-        setContent { SkipiiTheme { SkipiiApp() } }
+        setContent {
+            SkipiiTheme {
+                Box(Modifier.fillMaxSize()) {
+                    // Everything a person's window holds (pages, feeds, the player's state) starts over on a switch.
+                    androidx.compose.runtime.key(People.generation) { SkipiiApp() }
+                    PeopleLayer(this@MainActivity)
+                }
+            }
+        }
     }
 
     /** A new-video notification tapped while this window is open (singleTop). */
@@ -231,6 +257,10 @@ fun SkipiiApp() {
     val search = remember { SearchState(scope) { lib.channels } }
     LaunchedEffect(Account.signedIn) { if (Account.signedIn) lib.warmUp() }
     var signingIn by remember { mutableStateOf(false) }
+    // A guest stays signed out (People.kt): its way to an account is leaving the guest.
+    val signIn = { if (People.isGuest) player.actionMessage = str(R.string.people_guest_no_sign_in) else signingIn = true }
+    // Asked for from outside this person's window (PeopleUi: the hold card, a person just added with Google).
+    LaunchedEffect(Unit) { if (PeopleUi.signInNext) { PeopleUi.signInNext = false; signIn() } }
     // Settings (Settings.kt): a page over the app, from the header avatar. Saveable: picking a language rebuilds the window.
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var openPlaylist by remember { mutableStateOf<PlaylistRef?>(null) }
@@ -239,6 +269,14 @@ fun SkipiiApp() {
     var openDownloads by rememberSaveable { mutableStateOf(false) }
     // Settings opened on a category (Downloads' gear); null = its front page.
     var settingsStart by remember { mutableStateOf<SettingsPage?>(null) }
+    // The hold card's Settings / Manage (PeopleUi), drawn over this window.
+    LaunchedEffect(PeopleUi.openSettings, PeopleUi.openPeople) {
+        if (!PeopleUi.openSettings && !PeopleUi.openPeople) return@LaunchedEffect
+        settingsStart = if (PeopleUi.openPeople) SettingsPage.Account else null
+        PeopleUi.openSettings = false
+        PeopleUi.openPeople = false
+        settingsOpen = true
+    }
     var openChannel by rememberSaveable { mutableStateOf<String?>(null) }
     // Kept after closing so the page can slide out with its content.
     var channelState by remember { mutableStateOf(openChannel?.let { ChannelState(it, scope) }) }
@@ -266,7 +304,14 @@ fun SkipiiApp() {
     // A new-video notification's tap: that video opens in the player (leaving Shorts, as a channel page's video does).
     LaunchedEffect(NewVideos.opening) {
         val video = NewVideos.opening ?: return@LaunchedEffect
+        // Someone else's bell (People.kt): switch to them first; their window opens the video.
+        val forPerson = NewVideos.openingFor?.let(People::person)
+        if (forPerson != null && forPerson.id != People.activeId) {
+            PeopleUi.request(host, forPerson, onFail = { NewVideos.opening = null; NewVideos.openingFor = null })
+            return@LaunchedEffect
+        }
         NewVideos.opening = null
+        NewVideos.openingFor = null
         settingsOpen = false
         if (tab == Tab.Shorts) tab = shortsFrom
         player.open(video)
@@ -637,7 +682,9 @@ fun SkipiiApp() {
         // One video surface that moves between player, fullscreen and mini-player (never two
         // at once), so the picture is never rebuilt and never blinks back to the thumbnail.
         val sharedSurface = remember(player) {
-            androidx.compose.runtime.movableContentOf { m: Modifier -> VideoSurface(player.controller, m) }
+            androidx.compose.runtime.movableContentOf { m: Modifier ->
+                VideoSurface(player.controller, m, visible = !player.audioOnlyDownload && !AudioOnly.enabled)
+            }
         }
         val queueAdd = remember(player) { { v: VideoItem -> player.addToQueue(v) } }
         val queueIndex = remember(player.queue) {
@@ -679,8 +726,9 @@ fun SkipiiApp() {
         ) { t ->
             when (t) {
                 Tab.Home -> HomeScreen(
-                    lib, contentPadding, onOpen = player::open, onSearch = { tab = Tab.Search },
-                    onSignIn = { signingIn = true }, onAccount = { settingsOpen = true },
+                    lib, contentPadding, onOpen = player::open,
+                    onSearch = { if (People.isGuest) { tab = Tab.Search; search.focusField++ } else tab = Tab.Search },
+                    onSignIn = signIn, onAccount = { settingsOpen = true },
                     scrollToTop = scrollToTop[Tab.Home] ?: 0,
                     shortsCard = if (wide && ShortsSetting.enabled && shorts.items.isNotEmpty()) {
                         { m -> ShortsHomeCard(shorts, onOpen = { selectTab(Tab.Shorts) }, modifier = m) }
@@ -689,7 +737,7 @@ fun SkipiiApp() {
                 )
                 Tab.Subscriptions -> SubscriptionsScreen(
                     lib, contentPadding, onOpen = player::open,
-                    onSignIn = { signingIn = true }, onAccount = { settingsOpen = true },
+                    onSignIn = signIn, onAccount = { settingsOpen = true },
                     scrollToTop = scrollToTop[Tab.Subscriptions] ?: 0,
                     onOpenShorts = ::openShorts,
                 )
@@ -704,7 +752,7 @@ fun SkipiiApp() {
                 )
                 Tab.Library -> LibraryScreen(
                     lib, contentPadding, onOpen = player::open, onOpenPlaylist = { openHistory = false; openPlaylist = it },
-                    onSignIn = { signingIn = true }, onAccount = { settingsOpen = true },
+                    onSignIn = signIn, onAccount = { settingsOpen = true },
                     onOpenHistory = { openHistory = true },
                     onOpenDownloads = { openDownloads = true },
                     scrollToTop = scrollToTop[Tab.Library] ?: 0,
@@ -980,7 +1028,7 @@ fun SkipiiApp() {
                 player,
                 active = settingsOpen,
                 onClose = { settingsOpen = false; settingsStart = null },
-                onSignIn = { signingIn = true },
+                onSignIn = signIn,
                 startPage = settingsStart,
                 onOpenDownloads = { showDownloads() },
                 onSignedOut = { lib.reset(); player.refreshAccountState() },
@@ -994,6 +1042,12 @@ fun SkipiiApp() {
                 onCancel = { signingIn = false },
             )
         }
+        // The one-time "hold your picture to switch people" tip (People.holdTipDue), only while a page's header with
+        // that picture is what's on screen: not over sign-in, Settings, the player or a page laid over the tabs.
+        if (People.holdTipDue && !tv && !signingIn && !settingsOpen && !player.expanded && !shortsShown &&
+            openChannel == null && openPlaylist == null && !openHistory && !openDownloads &&
+            PeopleUi.switchingTo == null && PeopleUi.channelTo == null
+        ) HoldTip()
 
         when (player.sheet) {
             PlayerSheet.Quality -> QualitySheet(player, onDismiss = { player.sheet = null })

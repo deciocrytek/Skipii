@@ -1,0 +1,1271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Accounts &amp; Guest mode — Skipii</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..900&display=swap">
+<style>
+/* Skipii Issue #103: Two genuinely different designs for multi-account switching and Guest mode.
+   Drawn in Skipii's YouTube theme (tokens from live-streams.html / skipii-2.html), plus per-profile Harbor Blue
+   and monochrome Guest tones for Option B. Zero 1dp borders, zero ripples, zero glass/blur/glow. */
+:root{
+  --font:'Google Sans Flex','Google Sans','Roboto Flex',Roboto,system-ui,sans-serif;
+  --primary:#E6002E;--on-primary:#FFFFFF;--pc:#FFE3E8;--on-pc:#5C0012;
+  --surface:#FFFFFF;--on:#0F0F0F;--on-var:#606060;
+  --sv:#EDEDED;--scl:#F7F7F7;--sc:#F0F0F0;--sch:#E6E6E6;--tile:#FBFBFB;
+  --page:#EAE8E8;--chrome:#FFFFFF;--ink:#171515;--ink2:#5E5959;
+  --danger-bg:#FCE4E8;--danger-fg:#B30024;
+  --ok-bg:#E1F4E8;--ok-fg:#145A32;
+  --shadow:0 14px 34px rgba(40,10,15,.16),0 2px 6px rgba(40,10,15,.08);
+  --bar-shadow:0 8px 18px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.08);
+  --notif-shadow:0 10px 24px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.10);
+
+  /* Option B: Sara's Harbor Blue profile theme */
+  --hb-primary:#2B59C3;--hb-on-primary:#FFFFFF;--hb-pc:#DCE6FF;--hb-on-pc:#102A63;
+  --hb-surface:#FAFBFD;--hb-scl:#F2F5FB;--hb-sc:#E9EEF8;--hb-sch:#DEE5F4;--hb-sv:#E4EAF6;
+
+  /* Option B: True Guest neutral slate theme */
+  --gu-primary:#3C4048;--gu-on-primary:#FFFFFF;--gu-pc:#E3E6EC;--gu-on-pc:#1F2228;
+  --gu-surface:#F8F9FA;--gu-scl:#EFF1F4;--gu-sc:#E6E9EE;--gu-sch:#DCE0E6;--gu-sv:#E2E5EB;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --primary:#FF8A9C;--on-primary:#5C0012;--pc:#7A0019;--on-pc:#FFE3E8;
+  --surface:#0F0F0F;--on:#F1F1F1;--on-var:#AAAAAA;
+  --sv:#262626;--scl:#181818;--sc:#202020;--sch:#2C2C2C;--tile:#353535;
+  --page:#060505;--chrome:#151414;--ink:#EEEAEA;--ink2:#A8A2A2;
+  --danger-bg:#4A121C;--danger-fg:#FFB3BE;
+  --ok-bg:#153624;--ok-fg:#8FE3B0;
+  --shadow:0 16px 36px rgba(0,0,0,.7);--bar-shadow:0 8px 18px rgba(0,0,0,.6);
+  --notif-shadow:0 12px 28px rgba(0,0,0,.72);color-scheme:dark;
+
+  --hb-primary:#9DBBFF;--hb-on-primary:#0E2354;--hb-pc:#1C3978;--hb-on-pc:#DCE6FF;
+  --hb-surface:#0E1118;--hb-scl:#151923;--hb-sc:#1D2230;--hb-sch:#262D3F;--hb-sv:#212736;
+
+  --gu-primary:#C4C9D4;--gu-on-primary:#181A1F;--gu-pc:#2E323B;--gu-on-pc:#E6E9F0;
+  --gu-surface:#111215;--gu-scl:#191B20;--gu-sc:#21242A;--gu-sch:#2B2F37;--gu-sv:#252830;
+}}
+:root[data-theme="dark"]{
+  --primary:#FF8A9C;--on-primary:#5C0012;--pc:#7A0019;--on-pc:#FFE3E8;
+  --surface:#0F0F0F;--on:#F1F1F1;--on-var:#AAAAAA;
+  --sv:#262626;--scl:#181818;--sc:#202020;--sch:#2C2C2C;--tile:#353535;
+  --page:#060505;--chrome:#151414;--ink:#EEEAEA;--ink2:#A8A2A2;
+  --danger-bg:#4A121C;--danger-fg:#FFB3BE;
+  --ok-bg:#153624;--ok-fg:#8FE3B0;
+  --shadow:0 16px 36px rgba(0,0,0,.7);--bar-shadow:0 8px 18px rgba(0,0,0,.6);
+  --notif-shadow:0 12px 28px rgba(0,0,0,.72);color-scheme:dark;
+
+  --hb-primary:#9DBBFF;--hb-on-primary:#0E2354;--hb-pc:#1C3978;--hb-on-pc:#DCE6FF;
+  --hb-surface:#0E1118;--hb-scl:#151923;--hb-sc:#1D2230;--hb-sch:#262D3F;--hb-sv:#212736;
+
+  --gu-primary:#C4C9D4;--gu-on-primary:#181A1F;--gu-pc:#2E323B;--gu-on-pc:#E6E9F0;
+  --gu-surface:#111215;--gu-scl:#191B20;--gu-sc:#21242A;--gu-sch:#2B2F37;--gu-sv:#252830;
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  font-family:var(--font);background:var(--page);color:var(--ink);margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:36px 76px;line-height:1.45;overflow-x:hidden;
+}
+svg{display:block;fill:currentColor;flex:none}
+.wrap{max-width:1320px;margin:0 auto}
+
+/* ---------- page chrome ---------- */
+.eyebrow{font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--primary)}
+h1{font-size:clamp(32px,6vw,50px);font-weight:880;letter-spacing:-1.6px;line-height:1.02;margin:10px 0 12px;text-wrap:balance}
+.lede{font-size:16.5px;font-weight:550;color:var(--ink2);max-width:800px;margin:0 0 18px}
+.lede b{color:var(--ink)}
+
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 28px}
+.toc a{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 6px;border-radius:19px;background:var(--chrome);color:var(--ink);text-decoration:none;font-size:13.5px;font-weight:750}
+.toc a i{font-style:normal;width:26px;height:26px;border-radius:13px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:12px;font-weight:850}
+
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:0 0 48px}
+.fact{background:var(--chrome);border-radius:24px;padding:16px 18px;min-width:0}
+.fact h3{margin:0 0 6px;font-size:11.5px;font-weight:850;letter-spacing:1.1px;text-transform:uppercase;color:var(--ink2)}
+.fact p{margin:0;font-size:13.5px;font-weight:550;color:var(--ink2)}
+.fact p b{color:var(--ink)}
+
+.option{margin:0 0 68px;scroll-margin-top:20px}
+.opt-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:10px}
+.opt-badge{flex:none;width:44px;height:44px;border-radius:15px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:21px;font-weight:900}
+.opt-badge.b{background:var(--hb-primary);color:var(--hb-on-primary)}
+.opt-head h2{margin:0;font-size:clamp(24px,4vw,32px);font-weight:880;letter-spacing:-.8px;line-height:1.1}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.tag{font-size:11.5px;font-weight:750;padding:3px 10px;border-radius:9px;background:var(--chrome);color:var(--ink2)}
+.tag.hi{background:var(--pc);color:var(--on-pc)}
+.tag.hib{background:var(--hb-pc);color:var(--hb-on-pc)}
+.pitch{max-width:820px;font-size:15.5px;font-weight:550;color:var(--ink2);margin:0 0 24px 58px}
+.pitch b{color:var(--ink)}
+@media (max-width:620px){.pitch{margin-left:0}.shots{justify-content:center}}
+
+.shots{display:flex;flex-wrap:wrap;gap:34px 26px;align-items:flex-start}
+.shot{display:flex;flex-direction:column;gap:10px;width:300px;max-width:100%;min-width:0}
+.cap b{display:block;font-size:14.5px;font-weight:820;line-height:1.25}
+.cap b i{font-style:normal;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:8px;background:var(--primary);color:var(--on-primary);font-size:11.5px;font-weight:850;margin-right:6px;vertical-align:1px}
+.option.optB .cap b i{background:var(--hb-primary);color:var(--hb-on-primary)}
+.cap span{display:block;font-size:12.5px;font-weight:550;color:var(--ink2);margin-top:3px;line-height:1.42}
+.cap span b{display:inline;font-size:inherit;font-weight:780;color:var(--ink)}
+
+.tradeoffs{margin:28px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.tcard{background:var(--chrome);border-radius:24px;padding:18px 20px;min-width:0}
+.tcard h3{margin:0 0 8px;font-size:14px;font-weight:850;display:flex;align-items:center;gap:8px}
+.tcard h3 .pilltag{font-size:10.5px;font-weight:850;letter-spacing:.6px;text-transform:uppercase;padding:2px 8px;border-radius:7px}
+.tcard h3 .pilltag.get{background:var(--ok-bg);color:var(--ok-fg)}
+.tcard h3 .pilltag.cost{background:var(--pc);color:var(--on-pc)}
+.tcard ul{margin:0;padding-left:18px}
+.tcard li{font-size:13.5px;font-weight:550;color:var(--ink2);margin-top:6px}
+.tcard li b{color:var(--ink)}
+
+/* ---------- phone frame ---------- */
+.phone{
+  width:300px;max-width:100%;height:640px;border-radius:38px;
+  background:var(--surface);color:var(--on);
+  position:relative;overflow:hidden;box-shadow:var(--shadow);
+  flex:none;isolation:isolate;font-size:13px;line-height:1.3;
+}
+/* Profile theme overrides inside specific Option B phones */
+.phone.harbor{
+  --primary:var(--hb-primary);--on-primary:var(--hb-on-primary);
+  --pc:var(--hb-pc);--on-pc:var(--hb-on-pc);
+  --surface:var(--hb-surface);--scl:var(--hb-scl);--sc:var(--hb-sc);
+  --sch:var(--hb-sch);--sv:var(--hb-sv);
+}
+.phone.guest{
+  --primary:var(--gu-primary);--on-primary:var(--gu-on-primary);
+  --pc:var(--gu-pc);--on-pc:var(--gu-on-pc);
+  --surface:var(--gu-surface);--scl:var(--gu-scl);--sc:var(--gu-sc);
+  --sch:var(--gu-sch);--sv:var(--gu-sv);
+}
+
+.sb{position:absolute;top:0;left:0;right:0;height:30px;display:flex;justify-content:space-between;align-items:center;padding:2px 22px 0;font-size:11.5px;font-weight:750;z-index:40}
+.sb.blk{background:#000;color:#fff}
+.sb .r{display:flex;align-items:center;gap:5px}
+.sb .bt{width:20px;height:11px;border-radius:3.5px;background:currentColor;opacity:.9}
+.gest{position:absolute;bottom:6px;left:50%;width:96px;height:4px;margin-left:-48px;border-radius:2px;background:var(--on);opacity:.45;z-index:60}
+.scr{position:absolute;top:30px;left:0;right:0;bottom:0;overflow:hidden}
+.scr.full{top:0}
+
+/* ---------- shared app chrome ---------- */
+.hd{display:flex;align-items:center;gap:8px;padding:8px 12px 6px 14px}
+.hd h3{margin:0;flex:1;font-size:22px;font-weight:880;letter-spacing:-.7px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd h3.sm{font-size:18px;letter-spacing:-.4px}
+.circ{width:34px;height:34px;border-radius:50%;background:var(--sc);display:grid;place-items:center;flex:none;color:var(--on)}
+.circ svg{width:19px;height:19px}
+
+/* avatars */
+.uav{border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:850;flex:none;position:relative}
+.uav.omar{background:linear-gradient(135deg,#FF7A59,#D91E4E)}
+.uav.sara{background:linear-gradient(135deg,#4BA3E3,#2B59C3)}
+.uav.guest-av{background:var(--sch);color:var(--on)}
+.uav.sz32{width:32px;height:32px;font-size:13.5px}
+.uav.sz36{width:36px;height:36px;font-size:15px}
+.uav.sz40{width:40px;height:40px;font-size:16.5px}
+.uav.sz48{width:48px;height:48px;font-size:20px}
+.uav.sz54{width:54px;height:54px;font-size:22px}
+.uav .lockpin{position:absolute;right:-2px;bottom:-2px;width:17px;height:17px;border-radius:50%;background:var(--surface);color:var(--on);display:grid;place-items:center}
+.uav .lockpin svg{width:11px;height:11px}
+
+/* header mode pills */
+.modepill{height:32px;padding:0 10px 0 8px;border-radius:16px;background:var(--sch);color:var(--on);display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;flex:none}
+.modepill svg{width:15px;height:15px}
+.modepill.exit{padding:0 4px 0 9px;gap:6px;background:var(--sc)}
+.modepill.exit b{height:24px;padding:0 8px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:10.5px;font-weight:820}
+
+/* chips */
+.uchips{display:flex;gap:14px;padding:2px 16px 8px;font-size:12.5px;font-weight:650;color:var(--on-var);white-space:nowrap;overflow:hidden}
+.uchips span{position:relative;padding-bottom:5px}
+.uchips span.on{color:var(--primary);font-weight:850}
+.uchips span.on::after{content:"";position:absolute;left:18%;right:18%;bottom:0;height:3.5px;border-radius:2px;background:var(--primary)}
+.pillchips{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px}
+.pchip{height:30px;padding:0 11px;border-radius:15px;background:var(--sc);color:var(--on);font-size:11.5px;font-weight:740;display:inline-flex;align-items:center;gap:5px}
+.pchip svg{width:14px;height:14px;color:var(--on-var)}
+.pchip.on{background:var(--primary);color:var(--on-primary)}
+
+/* video cards & thumbnails */
+.th{position:relative;aspect-ratio:16/9;border-radius:15px;overflow:hidden;background:#333;flex:none}
+.g1{background:radial-gradient(38% 58% at 68% 55%,#f2cfa0 0 32%,transparent 34%),radial-gradient(90% 120% at 30% 38%,#8c5636,#2a1911 72%)}
+.g2{background:radial-gradient(32% 48% at 30% 54%,#9fd3ff 0 42%,transparent 44%),linear-gradient(140deg,#254c73,#0d1a2b)}
+.g3{background:radial-gradient(50% 34% at 52% 76%,#5c8a3a,transparent 70%),linear-gradient(180deg,#ffcf8a,#ee8557 55%,#56375a)}
+.g4{background:radial-gradient(34% 52% at 65% 48%,#eef2f5 0 26%,transparent 28%),linear-gradient(135deg,#3d404f,#15171f)}
+.g5{background:radial-gradient(55% 75% at 24% 32%,#f7c88d,transparent 58%),linear-gradient(135deg,#c96f44,#52281a)}
+.g6{background:radial-gradient(48% 55% at 68% 42%,#9ae3d2 0 28%,transparent 30%),linear-gradient(145deg,#2c6e6a,#122d30)}
+.g7{background:radial-gradient(50% 60% at 30% 36%,#c8b3ff,transparent 58%),linear-gradient(135deg,#4f3380,#19102b)}
+.g8{background:radial-gradient(42% 50% at 54% 56%,#ffe082 0 28%,transparent 30%),linear-gradient(155deg,#d9623b,#6e1e2b)}
+.du{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.68);color:#fff;border-radius:6px;padding:1px 5px;font-size:9.5px;font-weight:800}
+.prog{position:absolute;left:0;bottom:0;height:3px;background:var(--primary)}
+.vc{margin:0 6px 8px;border-radius:20px;background:var(--scl);padding:5px}
+.vc .mt{display:flex;gap:8px;padding:7px 5px 4px;align-items:flex-start}
+.av{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:850}
+.a1{background:linear-gradient(135deg,#f7b267,#c8553d)}
+.a2{background:linear-gradient(135deg,#7ec8e3,#1b4965)}
+.a3{background:linear-gradient(135deg,#b8e994,#38ada9)}
+.a4{background:linear-gradient(135deg,#d6a2e8,#82589f)}
+.a5{background:linear-gradient(135deg,#f8c291,#e55039)}
+.vt{font-size:12.5px;font-weight:740;line-height:1.22}
+.vm{font-size:10.5px;font-weight:600;color:var(--on-var);margin-top:2px}
+
+/* compact video row (for Guest downloads) */
+.vr{display:flex;gap:9px;padding:5px 12px;align-items:center}
+.vr .th{width:102px;border-radius:11px}
+.vr .tx{flex:1;min-width:0}
+.vr .vt{font-size:12px}
+.vr .vm{font-size:10px}
+
+/* quiet strip */
+.qstrip{margin:2px 10px 8px;padding:7px 8px 7px 11px;border-radius:16px;background:var(--sc);display:flex;align-items:center;gap:8px}
+.qstrip svg{width:16px;height:16px;color:var(--on-var)}
+.qstrip .tx{flex:1;min-width:0;font-size:11px;font-weight:650;color:var(--on-var);line-height:1.25}
+.qstrip .tx b{color:var(--on);font-weight:800}
+.qstrip .offbtn{height:26px;padding:0 10px;border-radius:13px;background:var(--primary);color:var(--on-primary);font-size:10.5px;font-weight:820;display:grid;place-items:center;flex:none}
+
+/* mini-player + 5-tab pill bar */
+.vig{position:absolute;left:0;right:0;bottom:0;height:152px;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--surface) 80%,transparent) 55%);z-index:26;pointer-events:none}
+.mini{position:absolute;left:12px;right:12px;bottom:84px;height:52px;border-radius:19px;background:var(--sv);box-shadow:var(--bar-shadow);display:flex;align-items:center;gap:9px;padding:6px 8px 6px 6px;z-index:34}
+.mini .th{width:68px;height:40px;aspect-ratio:auto;border-radius:12px}
+.mini .tx{flex:1;min-width:0}
+.mini .tx b{display:block;font-size:11.5px;font-weight:780;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini .tx span{display:block;font-size:10px;font-weight:650;color:var(--on-var);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.mini .pp{width:32px;height:32px;border-radius:50%;background:var(--tile);color:var(--on);display:grid;place-items:center;flex:none}
+.mini .pp svg{width:17px;height:17px}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:144px;background:var(--on);color:var(--surface);height:28px;padding:0 12px;border-radius:14px;display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:750;white-space:nowrap;z-index:36;box-shadow:var(--bar-shadow)}
+.toast svg{width:13px;height:13px}
+
+.nav{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:276px;height:58px;border-radius:29px;background:var(--sv);display:flex;align-items:center;gap:2px;padding:5px;box-shadow:var(--bar-shadow);z-index:35}
+.nav div{flex:1;height:48px;border-radius:24px;display:grid;place-items:center;color:var(--on-var)}
+.nav div svg{width:21px;height:21px}
+.nav div.on{flex:2.5;background:var(--primary);color:var(--on-primary);display:flex;justify-content:center;gap:5px;font-size:12px;font-weight:820}
+
+/* ---------- sheets, joined rows, controls ---------- */
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.44);z-index:38}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--scl);border-radius:28px 28px 0 0;padding:6px 0 24px;z-index:42;box-shadow:0 -10px 30px rgba(0,0,0,.22)}
+.handle{width:32px;height:4px;border-radius:2px;background:var(--on-var);opacity:.4;margin:4px auto 12px}
+.sheet .sh-title{margin:0 16px 10px;font-size:16px;font-weight:850;letter-spacing:-.3px}
+
+.joined{margin:0 12px;display:grid;gap:3px}
+.jrow{background:var(--sc);padding:11px 13px;display:flex;align-items:center;gap:11px;border-radius:7px}
+.joined .jrow:first-child{border-radius:20px 20px 7px 7px}
+.joined .jrow:last-child{border-radius:7px 7px 20px 20px}
+.joined .jrow:only-child{border-radius:20px}
+.jrow.hi{background:var(--pc);color:var(--on-pc)}
+.jrow.hi .sub{color:var(--on-pc);opacity:.78}
+.jrow .tx{flex:1;min-width:0}
+.jrow .tx b{display:block;font-size:13px;font-weight:780;line-height:1.2}
+.jrow .tx .sub{display:block;font-size:10.8px;font-weight:600;color:var(--on-var);margin-top:2px;line-height:1.3}
+.jrow .icb{width:34px;height:34px;border-radius:12px;background:var(--sch);color:var(--primary);display:grid;place-items:center;flex:none}
+.jrow .icb svg{width:18px;height:18px}
+.jrow.hi .icb{background:color-mix(in srgb,var(--primary) 18%,transparent);color:var(--on-pc)}
+.jrow .chev{color:var(--on-var);width:18px;height:18px}
+.jrow .ck{width:22px;height:22px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
+.jrow .ck svg{width:14px;height:14px}
+
+.gh{font-size:11px;font-weight:850;color:var(--primary);margin:13px 20px 6px;letter-spacing:.3px;text-transform:uppercase}
+.pillbtn{margin:10px 12px 0;height:44px;border-radius:22px;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center;gap:7px;font-size:13px;font-weight:820}
+.pillbtn svg{width:17px;height:17px}
+.pillbtn.tonal{background:var(--sc);color:var(--on)}
+.pillbtn.danger{background:var(--danger-bg);color:var(--danger-fg)}
+
+.sw{width:40px;height:24px;border-radius:12px;background:var(--primary);position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--on-primary)}
+.sw.off{background:var(--sch)}
+.sw.off::after{left:5px;right:auto;top:5px;width:14px;height:14px;background:var(--on-var)}
+
+/* ---------- player in Quiet mode (A4) ---------- */
+.vid{position:relative;aspect-ratio:16/9;width:100%;overflow:hidden}
+.vid .qbadge{position:absolute;right:8px;top:8px;background:rgba(15,15,15,.76);color:#fff;height:24px;padding:0 9px 0 7px;border-radius:12px;display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:800}
+.vid .qbadge svg{width:13px;height:13px}
+.det{padding:11px 13px}
+.ttl{font-size:15px;font-weight:820;letter-spacing:-.3px;line-height:1.22}
+.sub2{font-size:11px;color:var(--on-var);font-weight:600;margin-top:4px}
+.chan{display:flex;align-items:center;gap:8px;margin-top:10px}
+.chan b{flex:1;font-size:12.5px}
+.chan b small{display:block;font-size:10px;color:var(--on-var);font-weight:600}
+.subd{height:30px;padding:0 11px;border-radius:15px;background:var(--sc);font-size:11.5px;font-weight:750;display:flex;align-items:center;color:var(--on-var)}
+.acts{display:flex;gap:5px;margin-top:10px;overflow:hidden}
+.act{height:34px;padding:0 10px;border-radius:13px;background:var(--sv);display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:750;white-space:nowrap;flex:none}
+.act svg{width:16px;height:16px}
+.act.muted{opacity:.48}
+.qprompt{margin:11px 0 0;background:var(--pc);color:var(--on-pc);border-radius:18px;padding:11px 12px}
+.qprompt b{display:block;font-size:12.5px;font-weight:820}
+.qprompt p{margin:3px 0 9px;font-size:11px;font-weight:600;opacity:.85;line-height:1.35}
+.qprompt .rowb{display:flex;gap:6px}
+.qprompt .rowb span{flex:1;height:32px;border-radius:16px;display:grid;place-items:center;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--on-pc) 10%,transparent)}
+.qprompt .rowb span.go{background:var(--primary);color:var(--on-primary)}
+
+.pb{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:274px;height:68px;border-radius:34px;background:var(--sv);display:flex;align-items:center;justify-content:space-between;padding:0 8px 6px;box-shadow:var(--bar-shadow);z-index:35}
+.pbi{display:grid;place-items:center;flex:none;position:relative}
+.pbi.side{width:34px;height:34px;border-radius:50%;background:var(--tile)}
+.pbi.side svg{width:17px;height:17px}
+.pbi.sk{width:40px;height:40px}
+.pbi.sk svg{width:23px;height:23px}
+.pbi.sk.fw svg{transform:scaleX(-1)}
+.pbi.sk i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:6.5px;font-weight:880;padding-top:2px}
+.pbi.pp{width:84px;height:44px;border-radius:22px;background:var(--primary);color:var(--on-primary)}
+.pbi.pp svg{width:23px;height:23px}
+.pb .line{position:absolute;left:36px;right:36px;bottom:8px;height:2.5px;border-radius:2px;background:color-mix(in srgb,var(--primary) 28%,var(--sv))}
+.pb .line b{position:absolute;left:0;top:0;bottom:0;width:36%;background:var(--primary);border-radius:2px}
+
+/* ---------- Google Sign-In WebView (A5) ---------- */
+.wbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--scl)}
+.wbar .url{flex:1;min-width:0}
+.wbar .url b{display:block;font-size:12.5px;font-weight:800}
+.wbar .url span{display:block;font-size:10px;font-weight:600;color:var(--on-var)}
+.wvbody{padding:18px 18px 14px;display:flex;flex-direction:column;gap:12px}
+.glogo{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:800;letter-spacing:-.3px}
+.gdot{width:22px;height:22px;border-radius:50%;background:conic-gradient(#EA4335 0 90deg,#4285F4 90deg 180deg,#34A853 180deg 270deg,#FBBC05 270deg)}
+.wvbody h4{margin:0;font-size:20px;font-weight:820;letter-spacing:-.5px}
+.wvbody p{margin:0;font-size:11.5px;color:var(--on-var);font-weight:580;line-height:1.4}
+.ginput{height:46px;border-radius:14px;background:var(--sc);padding:0 14px;display:flex;align-items:center;font-size:13px;font-weight:650;color:var(--on)}
+.ginput .caret{width:2px;height:16px;background:#4285F4;margin-left:1px}
+.gnote{background:var(--scl);border-radius:16px;padding:11px 12px;display:flex;gap:9px;align-items:flex-start;font-size:11px;font-weight:600;color:var(--on-var);line-height:1.38}
+.gnote svg{width:17px;height:17px;color:var(--primary);margin-top:1px}
+.gnote b{color:var(--on)}
+.gnext{align-self:flex-end;height:40px;padding:0 22px;border-radius:20px;background:#1A73E8;color:#fff;display:grid;place-items:center;font-size:12.5px;font-weight:800}
+
+/* ---------- Settings front page (B3) ---------- */
+.set-big{font-size:28px;font-weight:820;letter-spacing:-.8px;margin:2px 16px 8px}
+.set-search{margin:0 12px 10px;height:40px;border-radius:20px;background:var(--sch);display:flex;align-items:center;gap:9px;padding:0 14px;font-size:12.5px;font-weight:600;color:var(--on-var)}
+.set-search svg{width:17px;height:17px}
+.acct-card{margin:0 12px 10px;padding:13px 13px;border-radius:20px;background:var(--pc);color:var(--on-pc);display:flex;align-items:center;gap:11px}
+.acct-card .tx{flex:1;min-width:0}
+.acct-card .tx b{display:block;font-size:14px;font-weight:820}
+.acct-card .tx span{display:block;font-size:10.8px;opacity:.78;font-weight:620;margin-top:1px}
+.acct-card .swbtn{height:30px;padding:0 11px;border-radius:15px;background:var(--primary);color:var(--on-primary);font-size:11px;font-weight:820;display:inline-flex;align-items:center;gap:4px;flex:none}
+.acct-card .swbtn svg{width:13px;height:13px}
+.qgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:0 12px 10px}
+.qtile{height:52px;border-radius:17px;background:var(--sch);padding:0 11px;display:flex;align-items:center;gap:8px}
+.qtile.on{background:var(--primary);color:var(--on-primary)}
+.qtile svg{width:18px;height:18px}
+.qtile span b{display:block;font-size:11.5px;font-weight:780;line-height:1.1}
+.qtile span small{display:block;font-size:9.8px;opacity:.76;font-weight:600;margin-top:2px}
+
+/* ---------- Option B: Who's watching picker (B1) ---------- */
+.picker{padding:18px 16px 20px;display:flex;flex-direction:column;height:100%}
+.brandmark{display:inline-flex;align-items:center;gap:8px;margin-bottom:14px}
+.brandmark .bm{width:28px;height:21px;border-radius:7px;background:var(--primary);display:grid;place-items:center;color:var(--on-primary)}
+.brandmark .bm svg{width:16px;height:16px}
+.brandmark span{font-size:13.5px;font-weight:850;letter-spacing:-.2px;color:var(--on-var)}
+.picker h2{margin:0 0 4px;font-size:25px;font-weight:880;letter-spacing:-.8px;line-height:1.08}
+.picker .psub{margin:0 0 18px;font-size:12px;font-weight:600;color:var(--on-var)}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pcard{background:var(--scl);border-radius:24px;padding:16px 12px 14px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px}
+.pcard.omar-t{background:color-mix(in srgb,var(--primary) 10%,var(--scl))}
+.pcard.sara-t{background:color-mix(in srgb,var(--hb-primary) 12%,var(--scl))}
+.pcard b{font-size:14.5px;font-weight:840}
+.pcard small{font-size:10.5px;font-weight:650;color:var(--on-var);line-height:1.25}
+.pcard .meta-pill{height:20px;padding:0 8px;border-radius:10px;background:var(--sc);color:var(--on-var);font-size:9.5px;font-weight:780;display:inline-flex;align-items:center;gap:3px}
+.pcard .meta-pill svg{width:10px;height:10px}
+.gcard{margin-top:10px;background:var(--gu-sc);color:var(--on);border-radius:22px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.gcard .tx{flex:1;min-width:0}
+.gcard .tx b{display:block;font-size:13.5px;font-weight:820}
+.gcard .tx span{display:block;font-size:10.8px;color:var(--on-var);font-weight:600;margin-top:1px}
+.picker .foot-act{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:12px}
+.picker .note-sm{text-align:center;font-size:10.5px;color:var(--on-var);font-weight:600}
+
+/* ---------- Option B: PIN sheet (B2) ---------- */
+.pin-head{display:flex;flex-direction:column;align-items:center;text-align:center;padding:2px 16px 8px;gap:5px}
+.pin-head b{font-size:15.5px;font-weight:850}
+.pin-head span{font-size:11px;font-weight:620;color:var(--on-var)}
+.handoff-note{margin:0 14px 10px;padding:8px 11px;border-radius:14px;background:var(--sc);display:flex;align-items:center;gap:8px;font-size:10.8px;font-weight:650;color:var(--on-var)}
+.handoff-note svg{width:15px;height:15px;color:var(--primary)}
+.handoff-note b{color:var(--on)}
+.dots{display:flex;justify-content:center;gap:12px;margin:4px 0 14px}
+.dots i{width:13px;height:13px;border-radius:50%;background:var(--sch)}
+.dots i.on{background:var(--primary)}
+.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;padding:0 26px}
+.keypad div{height:40px;border-radius:20px;background:var(--sc);display:grid;place-items:center;font-size:16px;font-weight:800}
+.keypad div.empty{background:transparent}
+.keypad div.del{background:var(--sch);font-size:11.5px;font-weight:750;color:var(--on-var)}
+
+/* ---------- Option B: Guest search-first Home (B4) ---------- */
+.gsearch{margin:4px 12px 10px;height:46px;border-radius:23px;background:var(--sc);padding:0 14px;display:flex;align-items:center;gap:9px;font-size:13px;font-weight:680;color:var(--on-var)}
+.gsearch svg{width:19px;height:19px;color:var(--on)}
+.sec-h{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 6px}
+.sec-h b{font-size:12.5px;font-weight:850;letter-spacing:-.1px}
+.sec-h span{font-size:10.5px;font-weight:650;color:var(--on-var)}
+.empty-hint{margin:8px 12px 0;padding:10px 12px;border-radius:16px;background:var(--scl);font-size:11px;font-weight:600;color:var(--on-var);line-height:1.38}
+.empty-hint b{color:var(--on)}
+
+/* ---------- Option B: Theme swatches setup (B5) ---------- */
+.swatches{display:flex;gap:8px;padding:8px 12px 4px}
+.switem{flex:1;background:var(--sc);border-radius:16px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:5px}
+.switem.on{background:var(--pc);color:var(--on-pc)}
+.swdot{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.swdot svg{width:14px;height:14px}
+.switem small{font-size:9.5px;font-weight:780}
+
+/* ---------- Data split pills (A6, B6) ---------- */
+.splitcard{margin:0 12px;background:var(--scl);border-radius:20px;padding:11px 12px}
+.splitcard h5{margin:0 0 6px;font-size:10.5px;font-weight:850;text-transform:uppercase;letter-spacing:.7px;color:var(--primary)}
+.splitcard h5.sh{color:var(--on-var);margin-top:9px}
+.chiplist{display:flex;flex-wrap:wrap;gap:5px}
+.mini-tag{font-size:10.2px;font-weight:720;padding:3px 8px;border-radius:9px;background:var(--sc);color:var(--on)}
+.mini-tag.per{background:var(--pc);color:var(--on-pc)}
+
+/* ---------- Android notification shade overlay (A7, B7) ---------- */
+.shade-top{position:relative;z-index:30;padding:8px 10px 12px;background:linear-gradient(180deg,var(--sch) 0%,var(--scl) 100%);border-radius:0 0 26px 26px;box-shadow:var(--notif-shadow)}
+.shade-meta{display:flex;justify-content:space-between;align-items:center;padding:0 6px 8px;font-size:10.5px;font-weight:750;color:var(--on-var)}
+.ncard{background:var(--surface);border-radius:20px;padding:10px 11px;display:flex;align-items:center;gap:9px;margin-bottom:7px}
+.ncard:last-child{margin-bottom:0}
+.ncard .napp{width:20px;height:20px;border-radius:6px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none;align-self:flex-start;margin-top:2px}
+.ncard .napp svg{width:12px;height:12px}
+.ncard .ntx{flex:1;min-width:0}
+.ncard .ntop{font-size:10px;font-weight:750;color:var(--on-var);display:flex;align-items:center;gap:4px}
+.ncard .ntop b{color:var(--on);font-weight:820}
+.ncard .nttl{font-size:12px;font-weight:800;line-height:1.22;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ncard .nsub{font-size:10.5px;font-weight:600;color:var(--on-var);margin-top:1px}
+.shade-below{padding:12px 0 0}
+
+/* ---------- Side-by-side comparison table ---------- */
+.comp-sec{margin:12px 0 36px;scroll-margin-top:20px}
+.comp-sec h2{font-size:clamp(24px,4vw,32px);font-weight:880;letter-spacing:-.8px;margin:0 0 6px}
+.comp-sec .sub{font-size:15px;font-weight:550;color:var(--ink2);margin:0 0 20px;max-width:760px}
+.comp{display:grid;gap:6px}
+.comp-head{display:grid;grid-template-columns:190px 1fr 1fr;gap:10px;padding:0 16px 6px;font-size:12px;font-weight:850;letter-spacing:.8px;text-transform:uppercase;color:var(--ink2)}
+.comp-head .ca{color:var(--primary)}
+.comp-head .cb{color:var(--hb-primary)}
+.crow{display:grid;grid-template-columns:190px 1fr 1fr;gap:12px;background:var(--chrome);border-radius:16px;padding:14px 16px;align-items:start}
+.crow:first-of-type{border-radius:24px 24px 12px 12px}
+.crow:last-of-type{border-radius:12px 12px 24px 24px}
+.crow .topic{font-size:13.5px;font-weight:820;color:var(--ink)}
+.crow .cell{font-size:13.5px;font-weight:540;color:var(--ink2);line-height:1.45;min-width:0}
+.crow .cell b{color:var(--ink);font-weight:760}
+.crow .cell .mlab{display:none;font-size:10.5px;font-weight:850;letter-spacing:.7px;text-transform:uppercase;margin-bottom:3px}
+.crow .cell.a .mlab{color:var(--primary)}
+.crow .cell.b .mlab{color:var(--hb-primary)}
+
+@media (max-width:740px){
+  .comp-head{display:none}
+  .crow{grid-template-columns:1fr;gap:10px;padding:15px 16px}
+  .crow .cell .mlab{display:block}
+}
+
+.verdict{background:var(--chrome);border-radius:26px;padding:20px 22px;margin-top:24px;max-width:920px}
+.verdict h3{margin:0 0 8px;font-size:16px;font-weight:860}
+.verdict p{margin:0;font-size:14.5px;font-weight:550;color:var(--ink2);line-height:1.52}
+.verdict p b{color:var(--ink)}
+</style>
+</head>
+<body>
+
+<!-- Material-style SVG icons -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3.2 3 10v10a1 1 0 0 0 1 1h5v-6h6v6h5a1 1 0 0 0 1-1V10z"/></symbol>
+  <symbol id="i-subs" viewBox="0 0 24 24"><path d="M4 6h16v2H4zm2-4h12v2H6zm14 8H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-10 9v-6l5 3z"/></symbol>
+  <symbol id="i-shorts" viewBox="0 0 24 24"><path d="M17.8 9.6 16 8.7l1.6-.9a3.4 3.4 0 0 0-3.2-6L6.9 5.9a3.4 3.4 0 0 0 0 6l1.8.9-1.6.9a3.4 3.4 0 0 0 3.2 6l7.5-4.1a3.4 3.4 0 0 0 0-6zM10 15V9l5 3z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 9.5 16a6.5 6.5 0 0 0 4.2-1.6l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8 12.5v-9l6 4.5z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.86l10.9-6.9a1 1 0 0 0 0-1.72L9.5 4.24A1 1 0 0 0 8 5.1z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></symbol>
+  <symbol id="i-rw" viewBox="0 0 24 24"><path d="M12 5V1.5L7 6.2l5 4.8V7.2a5.8 5.8 0 1 1-5.8 5.8H4.1A7.9 7.9 0 1 0 12 5z"/></symbol>
+  <symbol id="i-head" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-9 9v6.5A2.5 2.5 0 0 0 5.5 21H8v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h2.5a2.5 2.5 0 0 0 2.5-2.5V12a9 9 0 0 0-9-9z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="18.5" r="2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.14 12.94a7.1 7.1 0 0 0 0-1.88l2.03-1.58-1.92-3.32-2.39.96a7.1 7.1 0 0 0-1.62-.94L14.88 3.6h-3.84l-.36 2.54a7.1 7.1 0 0 0-1.62.94l-2.39-.96-1.92 3.32 2.03 1.58a7.1 7.1 0 0 0 0 1.88l-2.03 1.58 1.92 3.32 2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54h3.84l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96 1.92-3.32zM13 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z" transform="translate(-1 0)"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M10 6 8.6 7.4 13.2 12l-4.6 4.6L10 18l6-6z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M12 7c2.8 0 5 2.2 5 5 0 .6-.1 1.3-.4 1.8l2.9 2.9c1.5-1.3 2.7-2.9 3.5-4.7-1.7-4.4-6-7.5-11-7.5-1.4 0-2.7.2-4 .7l2.2 2.2c.5-.3 1.2-.4 1.8-.4zM2 4.3l2.3 2.3.5.5C3.1 8.4 1.8 10.1 1 12c1.7 4.4 6 7.5 11 7.5 1.5 0 3-.3 4.4-.8l.4.4L19.7 22 21 20.7 3.3 3 2 4.3zm5.5 5.5 1.5 1.5v.7a3 3 0 0 0 3 3h.7l1.5 1.5c-.7.3-1.4.5-2.2.5a5 5 0 0 1-5-5c0-.8.2-1.5.5-2.2z"/></symbol>
+  <symbol id="i-guest" viewBox="0 0 24 24"><path d="M12 2C9.5 2 7.5 3.6 7 6H5l-1 4h16l-1-4h-2c-.5-2.4-2.5-4-5-4zm-4.5 9.5a3.5 3.5 0 1 0 3.3 4.6h2.4a3.5 3.5 0 1 0 3.3-4.6 3.5 3.5 0 0 0-3.4 2.6h-2.2a3.5 3.5 0 0 0-3.4-2.6zm0 2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm9 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6zm3 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z"/></symbol>
+  <symbol id="i-like" viewBox="0 0 24 24"><path d="M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3a1.5 1.5 0 0 0-.5-1.1L13.2 1 6.6 7.6A2 2 0 0 0 6 9v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.8-1.2l3-7.1a2 2 0 0 0 .2-.7z"/></symbol>
+  <symbol id="i-plist" viewBox="0 0 24 24"><path d="M14 10H3v2h11zm0-4H3v2h11zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2zM3 16h7v-2H3z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2 .8L8.9 12.7a3 3 0 0 0 0-1.4L16 7.2A3 3 0 1 0 15 5v.7L8 9.8a3 3 0 1 0 0 4.4l7.1 4.2-.1.6a3 3 0 1 0 3-3z"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M17 7l-1.4 1.4L18.2 11H8v2h10.2l-2.6 2.6L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3zm-1 14-3.5-3.5 1.4-1.4L11 13.2l4.6-4.6 1.4 1.4L11 16z"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M5 18h14v2H5zm4.6-2.7L5 10.7l2-1.9 2.6 2.6L17 4l2 2-9.4 9.3z"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c.8 0 1.5-.7 1.5-1.5 0-.4-.1-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></symbol>
+  <symbol id="i-ff" viewBox="0 0 24 24"><path d="M4 18l7.5-6L4 6v12zm9-12v12l7.5-6L13 6z"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="eyebrow">Skipii · Issue #103 · Two Design Directions</div>
+  <h1>Multiple accounts &amp; Guest mode</h1>
+  <p class="lede">Two users asked for related things: <b>two people sharing one device and switching accounts easily</b>, plus a <b>Guest mode</b> so you can watch anything without messing up your recommendations. Below are two genuinely different ways to build both — using Omar and Sara as our example couple.</p>
+
+  <nav class="toc" aria-label="Jump to section">
+    <a href="#opt-a"><i>A</i>Quick-Switch &amp; Quiet Mode</a>
+    <a href="#opt-b"><i>B</i>Profiles &amp; True Guest</a>
+    <a href="#compare"><i>↔</i>Compare A vs B</a>
+  </nav>
+
+  <div class="facts">
+    <div class="fact"><h3>How switching works</h3><p>Each Google login is saved as its own <b>encrypted cookie set</b> on the phone. Adding a second person opens Google's sign-in fresh. Switching swaps cookies instantly — no logging in again.</p></div>
+    <div class="fact"><h3>Two ways to do Guest</h3><p><b>Option A</b> keeps showing your Home read-only while sending nothing back. <b>Option B</b> sends zero cookies at all (true incognito), with a search-first Guest Home since YouTube gives anonymous visitors an empty Home.</p></div>
+    <div class="fact"><h3>What stays on the phone</h3><p>Resume spots, queues, search history, bells, filters, downloads, and themes all live locally today. Each option draws a clear line between <b>personal</b> and <b>shared</b>.</p></div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- OPTION A                                                               -->
+  <!-- ====================================================================== -->
+  <section class="option optA" id="opt-a">
+    <div class="opt-head">
+      <div class="opt-badge">A</div>
+      <div>
+        <h2>Quick-Switch &amp; Quiet Mode</h2>
+        <div class="tags">
+          <span class="tag hi">Tap or swipe avatar</span>
+          <span class="tag">Read-only Guest ("Quiet")</span>
+          <span class="tag">No launch screen</span>
+          <span class="tag">Shared look &amp; downloads</span>
+        </div>
+      </div>
+    </div>
+    <p class="pitch"><b>Built for speed and zero friction.</b> Skipii opens straight to Home just like today. Tap the top-right avatar to pop up a fast Account Sheet (or swipe down on the avatar to flip straight between Omar and Sara). Guest mode is <b>Quiet mode</b>: you keep browsing your real Home feed, but Skipii stops sending watch history, watch-time pings, likes, or subscribes back to YouTube — so weird rabbit-hole videos never touch your algorithm.</p>
+
+    <div class="shots">
+      <!-- A1 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div class="uav omar sz32">O</div></div>
+            <div class="uchips"><span class="on">All</span><span>Science</span><span>Woodworking</span><span>Tech</span></div>
+            <div class="vc">
+              <div class="th g1"><span class="du">22:14</span><div class="prog" style="width:45%"></div></div>
+              <div class="mt"><div class="av a1">WW</div><div><div class="vt">Hand-cutting dovetails with zero power tools</div><div class="vm">Woodshop Daily · 318K views</div></div></div>
+            </div>
+            <div class="vc">
+              <div class="th g2"><span class="du">16:08</span></div>
+            </div>
+          </div>
+          <div class="mini">
+            <div class="th g1"><div class="prog" style="width:45%"></div></div>
+            <div class="tx"><b>Hand-cutting dovetails…</b><span>Playing · 9:58</span></div>
+            <div class="pp"><svg><use href="#i-pause"/></svg></div>
+          </div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+
+          <div class="dim"></div>
+          <div class="sheet">
+            <div class="handle"></div>
+            <div class="sh-title">Accounts</div>
+            <div class="joined">
+              <div class="jrow hi">
+                <div class="uav omar sz36">O</div>
+                <div class="tx"><b>Omar</b><span class="sub">omar.h@gmail.com · Full sync</span></div>
+                <div class="ck"><svg><use href="#i-check"/></svg></div>
+              </div>
+              <div class="jrow">
+                <div class="uav sara sz36">S</div>
+                <div class="tx"><b>Sara</b><span class="sub">sara.h@gmail.com · 1 video paused</span></div>
+              </div>
+            </div>
+
+            <div class="joined" style="margin-top:9px">
+              <div class="jrow">
+                <div class="icb"><svg><use href="#i-eyeoff"/></svg></div>
+                <div class="tx"><b>Turn on Quiet mode</b><span class="sub">Keep Omar's Home, record nothing</span></div>
+                <div class="sw off"></div>
+              </div>
+              <div class="jrow">
+                <div class="icb"><svg><use href="#i-add"/></svg></div>
+                <div class="tx"><b>Add another account</b><span class="sub">Sign in with Google</span></div>
+              </div>
+            </div>
+
+            <div class="joined" style="margin-top:9px">
+              <div class="jrow">
+                <div class="icb"><svg><use href="#i-gear"/></svg></div>
+                <div class="tx"><b>Settings</b><span class="sub">Playback, SponsorBlock, bells</span></div>
+                <svg class="chev"><use href="#i-chev"/></svg>
+              </div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>1</i>Tap the avatar to switch</b><span>Tapping your avatar on any tab slides up this sheet (springy slide-up; tap outside or swipe down to close). Settings stays one tap away at the bottom. <b>Power shortcut:</b> swipe down on the avatar to flip Omar ↔ Sara without opening the sheet.</span></div>
+      </div>
+
+      <!-- A2 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd"><h3>Home</h3><div class="circ"><svg><use href="#i-search"/></svg></div><div class="uav sara sz32">S</div></div>
+            <div class="uchips"><span class="on">All</span><span>Baking</span><span>Pottery</span><span>Travel</span></div>
+            <div class="vc">
+              <div class="th g5"><span class="du">14:20</span></div>
+              <div class="mt"><div class="av a5">CB</div><div><div class="vt">Open-crumb sourdough without a Dutch oven</div><div class="vm">Crust &amp; Crumb · 142K views · 5h ago</div></div></div>
+            </div>
+            <div class="vc">
+              <div class="th g6"><span class="du">26:45</span></div>
+              <div class="mt"><div class="av a3">KS</div><div><div class="vt">Throwing a wide stoneware bowl from 3 kg clay</div><div class="vm">Kiln Studio · 88K views · 1d ago</div></div></div>
+            </div>
+          </div>
+          <div class="vig"></div>
+          <div class="toast"><svg><use href="#i-swap"/></svg>Switched to Sara · Omar's video saved</div>
+          <div class="mini">
+            <div class="th g5"><div class="prog" style="width:30%"></div></div>
+            <div class="tx"><b>10-Minute Sourdough Score Guide</b><span>Paused · 4:12 · Sara's queue</span></div>
+            <div class="pp"><svg><use href="#i-play"/></svg></div>
+          </div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>2</i>Mid-video switch to Sara</b><span>Omar's playing video pauses cleanly and saves his spot and queue. Sara's feeds fade in with a subtle upward rise, and her own paused mini-player returns above the tab bar — so Omar's video never bleeds into Sara's history.</span></div>
+      </div>
+
+      <!-- A3 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd">
+              <h3>Home</h3>
+              <div class="circ"><svg><use href="#i-search"/></svg></div>
+              <div class="modepill"><svg><use href="#i-eyeoff"/></svg>Quiet</div>
+            </div>
+            <div class="qstrip">
+              <svg><use href="#i-eyeoff"/></svg>
+              <div class="tx"><b>Quiet mode</b> · Omar's feeds, nothing sent to YouTube</div>
+              <span class="offbtn">Turn off</span>
+            </div>
+            <div class="uchips"><span class="on">All</span><span>Science</span><span>Woodworking</span><span>Tech</span></div>
+            <div class="vc">
+              <div class="th g2"><span class="du">18:05</span></div>
+              <div class="mt"><div class="av a2">VR</div><div><div class="vt">Why the fastest gear ratio breaks physics</div><div class="vm">Veritasium · 2.1M views · 2d ago</div></div></div>
+            </div>
+            <div class="vc">
+              <div class="th g3"><span class="du">11:42</span></div>
+              <div class="mt"><div class="av a1">FD</div><div><div class="vt">Fix a Bosch dishwasher E15 leak in 8 minutes</div><div class="vm">FixIt Dad · 640K views</div></div></div>
+            </div>
+          </div>
+          <div class="vig"></div>
+          <div class="mini">
+            <div class="th g3"><div class="prog" style="width:62%"></div></div>
+            <div class="tx"><b>Fix a Bosch dishwasher E15 leak…</b><span>Quiet · not recording</span></div>
+            <div class="pp"><svg><use href="#i-pause"/></svg></div>
+          </div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>3</i>Quiet mode on Home</b><span>Omar's Home never goes blank: Skipii still reads his feeds, but turns off every write (history, watch-time pings, local search). A calm <b>Quiet</b> pill replaces the avatar, and a slim top strip lets you leave in one tap. Turning Quiet on mid-video keeps it playing with pings cut off right away.</span></div>
+      </div>
+
+      <!-- A4 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb blk"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="vid th g3" style="border-radius:0">
+              <div class="qbadge"><svg><use href="#i-eyeoff"/></svg>Quiet · not saved</div>
+            </div>
+            <div class="det">
+              <div class="ttl">Fix a Bosch dishwasher E15 leak in 8 minutes</div>
+              <div class="sub2">640K views · 9 months ago</div>
+              <div class="chan">
+                <div class="av a1" style="width:32px;height:32px">FD</div>
+                <b>FixIt Dad<small>210K subscribers</small></b>
+                <div class="subd" style="opacity:.55">Subscribe</div>
+              </div>
+              <div class="acts">
+                <div class="act muted"><svg><use href="#i-like"/></svg>14K</div>
+                <div class="act muted"><svg><use href="#i-plist"/></svg>Save</div>
+                <div class="act"><svg><use href="#i-share"/></svg>Share</div>
+              </div>
+              <div class="qprompt">
+                <b>Quiet mode is on</b>
+                <p>Liking this sends it to Omar's YouTube account. Leave Quiet mode to like it?</p>
+                <div class="rowb">
+                  <span>Stay quiet</span>
+                  <span class="go">Resume &amp; like</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="vig" style="height:104px"></div>
+          <div class="pb">
+            <div class="pbi side"><svg><use href="#i-head"/></svg></div>
+            <div class="pbi sk"><svg><use href="#i-rw"/></svg><i>10</i></div>
+            <div class="pbi pp"><svg><use href="#i-pause"/></svg></div>
+            <div class="pbi sk fw"><svg><use href="#i-rw"/></svg><i>10</i></div>
+            <div class="pbi side"><svg><use href="#i-more"/></svg></div>
+            <div class="line"><b></b></div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>4</i>Watching in Quiet mode</b><span>In the player, Like, Save, and Subscribe are softly dimmed so you can't accidentally poke your algorithm. Tap one anyway and a small card asks first — zero surprise writes to YouTube.</span></div>
+      </div>
+
+      <!-- A5 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="wbar">
+              <div class="circ" style="width:32px;height:32px"><svg><use href="#i-back"/></svg></div>
+              <div class="url"><b>Add Google account</b><span>accounts.google.com</span></div>
+            </div>
+            <div class="wvbody">
+              <div class="glogo"><span class="gdot"></span>Google</div>
+              <h4>Sign in</h4>
+              <p>Use your Google Account to sync your YouTube Home, subscriptions, and playlists into Skipii.</p>
+              <div class="ginput">sara.h@gmail.com<span class="caret"></span></div>
+              <div class="gnote">
+                <svg><use href="#i-shield"/></svg>
+                <div><b>Separate from Omar.</b> This opens a clean sign-in with no shared cookies. Skipii stores each account's login encrypted on this phone.</div>
+              </div>
+              <div class="gnext">Next</div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>5</i>Adding a second account</b><span>Opens Google's own sign-in page in a fresh WebView with zero cookies from Omar. Once Sara finishes, she lands right in her own Home feed and appears in the Account Sheet.</span></div>
+      </div>
+
+      <!-- A6 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd">
+              <div class="circ" style="width:32px;height:32px"><svg><use href="#i-back"/></svg></div>
+              <h3 class="sm">Accounts</h3>
+            </div>
+            <div class="gh" style="margin-top:4px">Signed in on this phone</div>
+            <div class="joined">
+              <div class="jrow hi">
+                <div class="uav omar sz32">O</div>
+                <div class="tx"><b>Omar</b><span class="sub">Active · Full sync</span></div>
+                <div class="ck"><svg><use href="#i-check"/></svg></div>
+              </div>
+              <div class="jrow">
+                <div class="uav sara sz32">S</div>
+                <div class="tx"><b>Sara</b><span class="sub">Tap to switch · Remove below</span></div>
+                <svg class="chev"><use href="#i-chev"/></svg>
+              </div>
+            </div>
+
+            <div class="gh">What stays separate</div>
+            <div class="splitcard">
+              <h5>Separate for each person</h5>
+              <div class="chiplist">
+                <span class="mini-tag per">YouTube feeds</span>
+                <span class="mini-tag per">Resume spots</span>
+                <span class="mini-tag per">Watched marks</span>
+                <span class="mini-tag per">Queue &amp; mini-player</span>
+                <span class="mini-tag per">Search history</span>
+                <span class="mini-tag per">Channel bells</span>
+                <span class="mini-tag per">Feed filters &amp; groups</span>
+              </div>
+              <h5 class="sh">Shared on this phone</h5>
+              <div class="chiplist">
+                <span class="mini-tag">Downloads</span>
+                <span class="mini-tag">Theme &amp; language</span>
+                <span class="mini-tag">Speed &amp; captions</span>
+                <span class="mini-tag">SponsorBlock</span>
+              </div>
+            </div>
+
+            <div class="pillbtn tonal" style="margin-top:10px;height:40px"><svg><use href="#i-add"/></svg>Add another account</div>
+            <div class="pillbtn danger" style="margin-top:7px;height:40px"><svg><use href="#i-logout"/></svg>Remove Sara from this phone</div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>6</i>Manage, data split &amp; sign-out</b><span>In Settings › Accounts, see both accounts and exactly what stays separate vs shared. <b>Remove Sara from this phone</b> wipes only Sara's encrypted login and local history/queue/bells — Omar's account and shared downloads stay untouched.</span></div>
+      </div>
+
+      <!-- A7 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="shade-top">
+              <div class="shade-meta"><span>Notifications</span><span>Clear all</span></div>
+              <div class="ncard">
+                <div class="napp"><svg><use href="#i-ff"/></svg></div>
+                <div class="ntx">
+                  <div class="ntop"><b>Skipii</b> · For Sara · 2m</div>
+                  <div class="nttl">Why Black Holes Might Delete Time</div>
+                  <div class="nsub">Kurzgesagt – In a Nutshell</div>
+                </div>
+                <div class="uav sara sz32">S</div>
+              </div>
+              <div class="ncard">
+                <div class="napp"><svg><use href="#i-ff"/></svg></div>
+                <div class="ntx">
+                  <div class="ntop"><b>Skipii</b> · For Omar · 14m</div>
+                  <div class="nttl">Why the fastest gear ratio breaks physics</div>
+                  <div class="nsub">Veritasium</div>
+                </div>
+                <div class="uav omar sz32">O</div>
+              </div>
+            </div>
+            <div class="shade-below">
+              <div class="gh" style="margin-top:2px">Settings › Notifications · Alerts by account</div>
+              <div class="joined">
+                <div class="jrow">
+                  <div class="uav omar sz32">O</div>
+                  <div class="tx"><b>Omar's bells</b><span class="sub">6 channels · checked every 15 min</span></div>
+                  <div class="sw"></div>
+                </div>
+                <div class="jrow">
+                  <div class="uav sara sz32">S</div>
+                  <div class="tx"><b>Sara's bells</b><span class="sub">4 channels · checked every 15 min</span></div>
+                  <div class="sw"></div>
+                </div>
+              </div>
+              <div style="padding:10px 18px 0;font-size:11px;font-weight:600;color:var(--on-var);line-height:1.4">Tapping a notification labeled <b>For Sara</b> switches Skipii straight to Sara and opens the video.</div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>7</i>Notifications for both people</b><span>Skipii checks both people's belled channels and tags every alert with whose it is (<b>For Sara</b> / <b>For Omar</b> + their avatar). Tap Sara's alert and Skipii switches to Sara as the video opens. Either person's alerts can be muted in Settings.</span></div>
+      </div>
+    </div>
+
+    <div class="tradeoffs">
+      <div class="tcard">
+        <h3><span class="pilltag get">What you get</span>Fastest everyday flow</h3>
+        <ul>
+          <li><b>One tap (or swipe) from anywhere</b> to switch accounts or pause history — zero launch screen in your way.</li>
+          <li><b>Quiet mode keeps a real Home feed</b> instead of dropping you on an empty screen, while protecting your recommendations completely.</li>
+          <li><b>Lighter to build and maintain:</b> shared theme, playback settings, and downloads mean fewer moving parts.</li>
+        </ul>
+      </div>
+      <div class="tcard">
+        <h3><span class="pilltag cost">What it costs</span>Less separation</h3>
+        <ul>
+          <li><b>Not true incognito:</b> Quiet mode still shows Omar's Home and subscriptions, so you wouldn't use it to hide your taste from a guest.</li>
+          <li><b>Avatar tap changes:</b> tapping the top-right avatar opens the Account Sheet first, putting Settings one extra tap down.</li>
+          <li><b>No privacy lock</b> and shared speed/captions/theme — if Omar likes 1.5× speed and Sara likes 1×, they'll nudge each other's settings.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- OPTION B                                                               -->
+  <!-- ====================================================================== -->
+  <section class="option optB" id="opt-b">
+    <div class="opt-head">
+      <div class="opt-badge b">B</div>
+      <div>
+        <h2>Profiles &amp; True Guest</h2>
+        <div class="tags">
+          <span class="tag hib">Who's watching? picker</span>
+          <span class="tag">True zero-cookie Guest</span>
+          <span class="tag">Optional 4-digit PIN</span>
+          <span class="tag">Per-person theme &amp; settings</span>
+        </div>
+      </div>
+    </div>
+    <p class="pitch"><b>Built like a real shared device.</b> Tapping the avatar still opens Settings just like today. To switch, open the expressive <b>"Who's watching?"</b> screen (on app open if turned on, from Settings' Account card, or by holding the avatar). Each person gets their own look (Omar in YouTube Red, Sara in Harbor Blue), their own playback/caption rules, and an optional 4-digit PIN. <b>Guest</b> sends zero cookies at all — turning the app neutral slate and replacing the empty anonymous Home with a clean Search + Downloads landing page.</p>
+
+    <div class="shots">
+      <!-- B1 -->
+      <div class="shot">
+        <div class="phone">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="picker">
+              <div class="brandmark"><span class="bm"><svg><use href="#i-ff"/></svg></span><span>Skipii</span></div>
+              <h2>Who's watching?</h2>
+              <p class="psub">Pick a profile, or browse as a guest.</p>
+
+              <div class="pgrid">
+                <div class="pcard omar-t">
+                  <div class="uav omar sz54">O</div>
+                  <b>Omar</b>
+                  <small>YouTube Red<br>6 bells</small>
+                  <span class="meta-pill">Last active</span>
+                </div>
+                <div class="pcard sara-t">
+                  <div class="uav sara sz54">S<span class="lockpin"><svg><use href="#i-lock"/></svg></span></div>
+                  <b>Sara</b>
+                  <small>Harbor Blue<br>4 bells</small>
+                  <span class="meta-pill"><svg><use href="#i-lock"/></svg>PIN on</span>
+                </div>
+              </div>
+
+              <div class="gcard">
+                <div class="uav guest-av sz40"><svg style="width:22px;height:22px"><use href="#i-guest"/></svg></div>
+                <div class="tx"><b>Guest</b><span>No account, zero cookies, wiped on exit</span></div>
+                <svg style="width:18px;height:18px;color:var(--on-var)"><use href="#i-chev"/></svg>
+              </div>
+
+              <div class="foot-act">
+                <div class="pillbtn tonal" style="margin:0;height:42px"><svg><use href="#i-add"/></svg>Add person</div>
+                <div class="note-sm">Only shown when 2+ profiles exist · toggle in Settings</div>
+              </div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>1</i>"Who's watching?" picker</b><span>Appears on fresh open (optional once 2+ accounts exist), or anytime you <b>hold the header avatar</b> or tap <b>Switch</b> in Settings. Tapping a tile grows smoothly into that person's Home feed in their chosen color palette.</span></div>
+      </div>
+
+      <!-- B2 -->
+      <div class="shot">
+        <div class="phone harbor">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="picker" style="opacity:.45">
+              <div class="brandmark"><span class="bm" style="background:#E6002E;color:#fff"><svg><use href="#i-ff"/></svg></span><span>Skipii</span></div>
+              <h2>Who's watching?</h2>
+            </div>
+            <div class="dim"></div>
+            <div class="sheet" style="padding-bottom:22px">
+              <div class="handle"></div>
+              <div class="pin-head">
+                <div class="uav sara sz48">S</div>
+                <b>Enter Sara's PIN</b>
+                <span>Keeps Sara's feeds and history private</span>
+              </div>
+              <div class="handoff-note">
+                <svg><use href="#i-pause"/></svg>
+                <div><b>Omar's video</b> will pause &amp; save at 9:58</div>
+              </div>
+              <div class="dots"><i class="on"></i><i class="on"></i><i></i><i></i></div>
+              <div class="keypad">
+                <div>1</div><div>2</div><div>3</div>
+                <div>4</div><div>5</div><div>6</div>
+                <div>7</div><div>8</div><div>9</div>
+                <div class="empty"></div><div>0</div><div class="del">Del</div>
+              </div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>2</i>Optional PIN &amp; video handoff</b><span>On a shared tablet, anyone can add a local 4-digit PIN so nobody stumbles into their subscriptions or history. Switching between Omar and Sara always pauses and saves the current video. <b>Switching to Guest mid-video</b> offers a 2-button choice: pause for Omar, or keep playing in Guest with pings off.</span></div>
+      </div>
+
+      <!-- B3 -->
+      <div class="shot">
+        <div class="phone harbor">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd" style="padding-bottom:0">
+              <div class="circ" style="width:32px;height:32px"><svg><use href="#i-back"/></svg></div>
+              <div style="flex:1"></div>
+            </div>
+            <div class="set-big">Settings</div>
+            <div class="set-search"><svg><use href="#i-search"/></svg>Search settings</div>
+
+            <div class="acct-card">
+              <div class="uav sara sz40">S</div>
+              <div class="tx"><b>Sara</b><span>Full sync · 2 profiles</span></div>
+              <div class="swbtn"><svg><use href="#i-swap"/></svg>Switch</div>
+            </div>
+
+            <div class="qgrid">
+              <div class="qtile"><svg><use href="#i-head"/></svg><span><b>Audio only</b><small>Off</small></span></div>
+              <div class="qtile on"><svg><use href="#i-skip"/></svg><span><b>SponsorBlock</b><small>On</small></span></div>
+            </div>
+
+            <div class="gh" style="margin-top:8px">Watching (Sara's defaults)</div>
+            <div class="joined">
+              <div class="jrow">
+                <div class="icb"><svg><use href="#i-play"/></svg></div>
+                <div class="tx"><b>Playback</b><span class="sub">Playback pill · 1.0× speed</span></div>
+                <svg class="chev"><use href="#i-chev"/></svg>
+              </div>
+              <div class="jrow">
+                <div class="icb"><svg><use href="#i-cc"/></svg></div>
+                <div class="tx"><b>Captions</b><span class="sub">Always on · Spanish</span></div>
+                <svg class="chev"><use href="#i-chev"/></svg>
+              </div>
+              <div class="jrow">
+                <div class="icb"><svg><use href="#i-palette"/></svg></div>
+                <div class="tx"><b>Appearance</b><span class="sub">Harbor Blue · System</span></div>
+                <svg class="chev"><use href="#i-chev"/></svg>
+              </div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>3</i>Sara's own look &amp; Settings</b><span>Tapping the top-right avatar still opens Settings straight away. Sara's profile runs in her <b>Harbor Blue</b> theme with her own speed and captions — you can tell across the room whose profile is open. The Account card gains a quick <b>Switch</b> pill.</span></div>
+      </div>
+
+      <!-- B4 -->
+      <div class="shot">
+        <div class="phone guest">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd">
+              <h3>Home</h3>
+              <div class="modepill exit"><svg><use href="#i-guest"/></svg>Guest<b>Exit</b></div>
+            </div>
+
+            <div class="gsearch"><svg><use href="#i-search"/></svg>Search YouTube as Guest</div>
+
+            <div class="pillchips">
+              <span class="pchip">News</span>
+              <span class="pchip">Music</span>
+              <span class="pchip">Science</span>
+              <span class="pchip">Live</span>
+            </div>
+
+            <div class="sec-h"><b>Downloads on this phone</b><span>Shared · offline</span></div>
+            <div class="vr">
+              <div class="th g1"><span class="du">22:14</span></div>
+              <div class="tx"><div class="vt">Hand-cutting dovetails with zero power tools</div><div class="vm">Woodshop Daily · Downloaded</div></div>
+            </div>
+            <div class="vr">
+              <div class="th g5"><span class="du">14:20</span></div>
+              <div class="tx"><div class="vt">Open-crumb sourdough without a Dutch oven</div><div class="vm">Crust &amp; Crumb · Downloaded</div></div>
+            </div>
+
+            <div class="sec-h"><b>Watched this visit</b><span>Clears on Exit</span></div>
+            <div class="vr">
+              <div class="th g8"><span class="du">9:12</span></div>
+              <div class="tx"><div class="vt">Best compact espresso grinders compared</div><div class="vm">Coffee Lab · Just now</div></div>
+            </div>
+
+            <div class="empty-hint"><b>No account signed in.</b> Zero cookies sent; YouTube doesn't give Home picks without a login.</div>
+          </div>
+          <div class="vig" style="height:100px"></div>
+          <div class="nav"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-subs"/></svg></div><div><svg><use href="#i-shorts"/></svg></div><div><svg><use href="#i-search"/></svg></div><div><svg><use href="#i-lib"/></svg></div></div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>4</i>True Guest (zero cookies)</b><span>The whole app shifts to a calm monochrome slate and shows <b>Guest · Exit</b> top right. Because anonymous YouTube has no Home feed, Guest Home puts <b>Search, topic shortcuts, shared Downloads,</b> and a temporary session list front and center. Tap <b>Exit</b> to wipe the visit and return to the picker.</span></div>
+      </div>
+
+      <!-- B5 -->
+      <div class="shot">
+        <div class="phone harbor">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd">
+              <div class="circ" style="width:32px;height:32px"><svg><use href="#i-back"/></svg></div>
+              <h3 class="sm">New profile</h3>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:center;padding:2px 16px 2px;gap:3px;text-align:center">
+              <div class="uav sara sz48">S</div>
+              <b style="font-size:16.5px;font-weight:860">Welcome, Sara</b>
+              <span style="font-size:10.5px;font-weight:600;color:var(--on-var)">sara.h@gmail.com · saved separately</span>
+            </div>
+
+            <div class="gh" style="margin-top:9px">Pick your color</div>
+            <div class="swatches" style="padding:4px 12px 2px">
+              <div class="switem"><span class="swdot" style="background:#E6002E"></span><small>YouTube</small></div>
+              <div class="switem on"><span class="swdot" style="background:#2B59C3"><svg><use href="#i-check"/></svg></span><small>Harbor</small></div>
+              <div class="switem"><span class="swdot" style="background:#7454CE"></span><small>Lilac</small></div>
+              <div class="switem"><span class="swdot" style="background:#4E6E58"></span><small>Wallp.</small></div>
+            </div>
+
+            <div class="gh" style="margin-top:10px">Privacy (optional)</div>
+            <div class="joined">
+              <div class="jrow" style="padding:9px 12px">
+                <div class="icb" style="width:32px;height:32px"><svg><use href="#i-lock"/></svg></div>
+                <div class="tx"><b>Require a 4-digit PIN</b><span class="sub">Ask before opening Sara's profile</span></div>
+                <div class="sw"></div>
+              </div>
+              <div class="jrow" style="padding:9px 12px">
+                <div class="icb" style="width:32px;height:32px"><svg><use href="#i-swap"/></svg></div>
+                <div class="tx"><b>Ask "Who's watching?"</b><span class="sub">Show picker when opening Skipii</span></div>
+                <div class="sw"></div>
+              </div>
+            </div>
+
+            <div class="pillbtn" style="margin-top:12px;height:42px">Start watching as Sara</div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>5</i>Adding a second person</b><span>First opens Google's fresh sign-in WebView (same isolated cookies as Option A). Right after sign-in, this quick one-screen step lets Sara pick her color and optional PIN — or skip straight to watching.</span></div>
+      </div>
+
+      <!-- B6 -->
+      <div class="shot">
+        <div class="phone harbor">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="hd">
+              <div class="circ" style="width:32px;height:32px"><svg><use href="#i-back"/></svg></div>
+              <h3 class="sm">Sara's profile</h3>
+            </div>
+            <div class="joined" style="margin-top:0">
+              <div class="jrow" style="padding:9px 12px">
+                <div class="icb" style="width:32px;height:32px"><svg><use href="#i-lock"/></svg></div>
+                <div class="tx"><b>Profile PIN</b><span class="sub">On · asked when switching to Sara</span></div>
+                <div class="sw"></div>
+              </div>
+            </div>
+
+            <div class="gh" style="margin-top:10px">What's kept inside this profile</div>
+            <div class="splitcard" style="padding:10px 11px">
+              <h5>Private to Sara</h5>
+              <div class="chiplist">
+                <span class="mini-tag per">YouTube feeds</span>
+                <span class="mini-tag per">Resume &amp; watched</span>
+                <span class="mini-tag per">Queue &amp; search</span>
+                <span class="mini-tag per">Channel bells</span>
+                <span class="mini-tag per">Filters &amp; groups</span>
+                <span class="mini-tag per">Theme &amp; mode</span>
+                <span class="mini-tag per">Speed &amp; captions</span>
+                <span class="mini-tag per">SponsorBlock</span>
+              </div>
+              <h5 class="sh">Shared on this phone</h5>
+              <div class="chiplist">
+                <span class="mini-tag">Downloaded files</span>
+                <span class="mini-tag">App language</span>
+                <span class="mini-tag">Updates</span>
+              </div>
+            </div>
+
+            <div style="padding:8px 16px 0;font-size:10.5px;font-weight:600;color:var(--on-var);line-height:1.35">Downloads stay once on disk (each person keeps their own resume spot).</div>
+            <div class="pillbtn danger" style="margin-top:10px;height:40px"><svg><use href="#i-logout"/></svg>Remove Sara from this phone</div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>6</i>Full profile separation &amp; removal</b><span>Almost everything lives inside each profile, including theme, speed, captions, and SponsorBlock. <b>Remove Sara from this phone</b> asks for her PIN (if set), clears her encrypted login and local profile, and leaves Omar and shared downloads intact.</span></div>
+      </div>
+
+      <!-- B7 -->
+      <div class="shot">
+        <div class="phone harbor">
+          <div class="sb"><span>9:41</span><span class="r"><span class="bt"></span></span></div>
+          <div class="scr">
+            <div class="shade-top">
+              <div class="shade-meta"><span>Notifications</span><span>Android channels</span></div>
+              <div class="ncard">
+                <div class="napp"><svg><use href="#i-ff"/></svg></div>
+                <div class="ntx">
+                  <div class="ntop"><b>Skipii · Sara</b> · Active · 3m</div>
+                  <div class="nttl">Open-crumb sourdough without a Dutch oven</div>
+                  <div class="nsub">Crust &amp; Crumb</div>
+                </div>
+                <div class="uav sara sz32">S</div>
+              </div>
+              <div class="ncard">
+                <div class="napp" style="background:var(--sch);color:var(--on)"><svg><use href="#i-lock"/></svg></div>
+                <div class="ntx">
+                  <div class="ntop"><b>Skipii · Omar</b> · Locked · 19m</div>
+                  <div class="nttl">1 new upload for Omar</div>
+                  <div class="nsub">Tap &amp; enter PIN to open</div>
+                </div>
+                <div class="uav omar sz32">O</div>
+              </div>
+            </div>
+            <div class="shade-below">
+              <div class="gh" style="margin-top:2px">Settings › Notifications</div>
+              <div class="joined">
+                <div class="jrow">
+                  <div class="icb"><svg><use href="#i-bell"/></svg></div>
+                  <div class="tx"><b>Active profile only</b><span class="sub">Pause the other person's bells while you watch</span></div>
+                  <div class="sw off"></div>
+                </div>
+                <div class="jrow">
+                  <div class="uav sara sz32">S</div>
+                  <div class="tx"><b>Sara · 4 bells</b><span class="sub">Own Android alert channel</span></div>
+                  <div class="sw"></div>
+                </div>
+                <div class="jrow">
+                  <div class="uav omar sz32">O</div>
+                  <div class="tx"><b>Omar · 6 bells</b><span class="sub">Hides titles while locked</span></div>
+                  <div class="sw"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="gest"></div>
+        </div>
+        <div class="cap"><b><i>7</i>Privacy-aware notifications</b><span>By default, only the active profile alerts so you aren't buzzed by someone else's channels. Turn on alerts for both and each profile gets its own Android notification channel — and if a profile has a PIN, its notification hides video titles until unlocked.</span></div>
+      </div>
+    </div>
+
+    <div class="tradeoffs">
+      <div class="tcard">
+        <h3><span class="pilltag get">What you get</span>True shared-device spaces</h3>
+        <ul>
+          <li><b>Zero-cookie Guest mode:</b> truly private — you can hand the device to a friend or kid without showing either person's feeds.</li>
+          <li><b>Personal look &amp; defaults:</b> each person keeps their own theme color, speed, captions, and SponsorBlock, so you recognize your profile in half a second.</li>
+          <li><b>Optional PIN &amp; unchanged avatar tap:</b> privacy when wanted, and tapping the avatar still goes straight to Settings like today.</li>
+        </ul>
+      </div>
+      <div class="tcard">
+        <h3><span class="pilltag cost">What it costs</span>Extra steps &amp; a sparser Guest Home</h3>
+        <ul>
+          <li><b>No recommendations in Guest:</b> YouTube sends no anonymous Home feed, so Guest Home is search + downloads rather than effortless browsing.</li>
+          <li><b>One more screen on launch</b> (if "Who's watching?" is left on) and more profile state to build and test (per-profile themes, PIN lock, Android channels).</li>
+          <li><b>Slightly slower quick-flip</b> than Option A's 1-tap sheet or avatar swipe if you're only using Guest to dodge the algorithm yourself.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- COMPARISON TABLE                                                       -->
+  <!-- ====================================================================== -->
+  <section class="comp-sec" id="compare">
+    <h2>Option A vs Option B</h2>
+    <p class="sub">Same underlying encrypted cookie swap, two very different day-to-day feels.</p>
+
+    <div class="comp">
+      <div class="comp-head">
+        <div>Decision</div>
+        <div class="ca">Option A · Quick-Switch &amp; Quiet</div>
+        <div class="cb">Option B · Profiles &amp; True Guest</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">How you switch</div>
+        <div class="cell a"><span class="mlab">Option A</span><b>Tap top-right avatar</b> → compact Account Sheet (with Settings at the bottom), or <b>swipe down on avatar</b> to flip Omar ↔ Sara.</div>
+        <div class="cell b"><span class="mlab">Option B</span><b>"Who's watching?"</b> screen on open (optional), <b>Switch</b> pill on Settings' Account card, or <b>hold the avatar</b>. Tap avatar still opens Settings.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">What Guest mode is</div>
+        <div class="cell a"><span class="mlab">Option A</span><b>Read-only Quiet mode:</b> still reads Omar's real feeds, sends <b>nothing back</b> (no history, watch-time pings, likes, or subscribes).</div>
+        <div class="cell b"><span class="mlab">Option B</span><b>True anonymous Guest:</b> sends <b>zero cookies</b> at all. Neither person's subscriptions, history, or tastes are visible.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">What Guest Home shows</div>
+        <div class="cell a"><span class="mlab">Option A</span><b>Your normal Home recommendations</b>, just read-only — never empty.</div>
+        <div class="cell b"><span class="mlab">Option B</span><b>Search-first landing page:</b> big search bar, topic shortcuts, shared Downloads on the phone, and a temporary "this visit" list.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">Visual signal in Guest</div>
+        <div class="cell a"><span class="mlab">Option A</span>Top-right <b>Quiet</b> pill + slim tonal strip under the header with a 1-tap <b>Turn off</b> button; Like/Save dimmed in player.</div>
+        <div class="cell b"><span class="mlab">Option B</span>Entire app shifts to a <b>neutral monochrome slate</b> palette + <b>Guest · Exit</b> pill in the top-right header.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">Playing video on switch</div>
+        <div class="cell a"><span class="mlab">Option A</span>Omar ↔ Sara <b>pauses &amp; swaps</b> to the other person's saved mini-player. Turning Quiet on <b>keeps playing</b> with pings cut off.</div>
+        <div class="cell b"><span class="mlab">Option B</span>Omar ↔ Sara <b>pauses &amp; swaps</b> sessions. Switching to Guest mid-video asks: <b>Pause for Omar</b> or <b>Keep playing as Guest</b>.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">Separate vs shared data</div>
+        <div class="cell a"><span class="mlab">Option A</span><b>Separate:</b> feeds, resume, watched, queue, search, bells, filters/groups. <b>Shared:</b> downloads, theme, speed, captions, SponsorBlock.</div>
+        <div class="cell b"><span class="mlab">Option B</span><b>Separate:</b> everything above <b>plus</b> theme color, playback speed, captions, and SponsorBlock. <b>Shared:</b> downloads, app language.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">Privacy PIN</div>
+        <div class="cell a"><span class="mlab">Option A</span><b>None</b> — assumes partners trust each other on the device and want zero friction.</div>
+        <div class="cell b"><span class="mlab">Option B</span><b>Optional 4-digit PIN per profile</b> — keeps subscriptions, search, and watch history private on a shared tablet or with guests.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">Belled-channel alerts</div>
+        <div class="cell a"><span class="mlab">Option A</span><b>Both accounts alert</b> by default, tagged <b>For Sara / For Omar</b> with their avatar; tapping switches straight to that person.</div>
+        <div class="cell b"><span class="mlab">Option B</span><b>Active profile only</b> by default; opt-in per-profile Android channels, hiding titles on PIN-locked profiles.</div>
+      </div>
+
+      <div class="crow">
+        <div class="topic">Best fit</div>
+        <div class="cell a"><span class="mlab">Option A</span>A <b>phone or shared device</b> where speed matters most and Guest mode is mainly "don't wreck my algorithm."</div>
+        <div class="cell b"><span class="mlab">Option B</span>A <b>shared couch tablet</b> or family device where each person wants their own space, color, settings, and true incognito for visitors.</div>
+      </div>
+    </div>
+
+    <div class="verdict">
+      <h3>Recommendation: start with Option A's switching, borrow Option B's Guest clarity if needed</h3>
+      <p><b>Option A</b> fits Skipii's calm, fast personality best — one tap (or swipe) on the avatar handles both couples switching and "don't mess up my algorithm" without adding a launch gate or leaving Guest Home empty. If Skipii's shared-device users mainly pass around a living-room tablet with guests or kids (where hiding personal feeds and per-person themes matter more than keeping recommendations in Guest), <b>Option B</b> is the cleaner long-term model.</p>
+    </div>
+  </section>
+</div>
+</body>
+</html>

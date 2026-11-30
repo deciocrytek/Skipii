@@ -15,8 +15,8 @@ android {
         applicationId = "com.skipii"
         minSdk = 26
         targetSdk = 36
-        versionCode = 148
-        versionName = "0.6.9"
+        versionCode = 153
+        versionName = "0.6.14"
     }
 
     buildTypes {

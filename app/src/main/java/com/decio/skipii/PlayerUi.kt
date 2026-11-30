@@ -985,6 +985,9 @@ fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Mo
                             LocalVideoSurface.current(Modifier.fillMaxSize().aspectFit(state.videoAspect).hideStaleVideo(state))
                         }
                     }
+                    if (state.coversPicture) {
+                        Thumbnail(item.thumbnail, Modifier.fillMaxSize(), radius = 0)
+                    }
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -1022,13 +1025,21 @@ private fun RowScope.MiniDetails(state: PlayerState, interactive: Boolean) {
                 Icon(Icons.Rounded.Close, stringResource(R.string.player_close), tint = c.onSurfaceVariant)
             }
         }
-        val progress = if (state.seekSpanMs > 0) (state.shownPositionMs.toFloat() / state.seekSpanMs).coerceIn(0f, 1f) else 0f
+        val trackColor = c.primary.copy(alpha = 0.18f)
+        val fillColor = c.primary
         Box(
             Modifier.align(Alignment.BottomStart).padding(end = 96.dp, bottom = 7.dp)
-                .fillMaxWidth().height(4.dp).clip(CircleShape).background(c.primary.copy(alpha = 0.18f)),
-        ) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(progress).clip(CircleShape).background(c.primary))
-        }
+                .fillMaxWidth().height(4.dp)
+                .drawBehind {
+                    val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+                    drawRoundRect(trackColor, cornerRadius = r)
+                    val span = state.seekSpanMs
+                    val progress = if (span > 0) (state.shownPositionMs.toFloat() / span).coerceIn(0f, 1f) else 0f
+                    if (progress > 0f) {
+                        drawRoundRect(fillColor, size = androidx.compose.ui.geometry.Size(size.width * progress, size.height), cornerRadius = r)
+                    }
+                },
+        )
     }
 }
 

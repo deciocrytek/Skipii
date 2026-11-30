@@ -107,7 +107,7 @@ object FeedFilters {
     val minChoices = listOf(0, 60, 180, 600)
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("feed", Context.MODE_PRIVATE).also { prefs = it }
+        val p = People.prefs(context, "feed").also { prefs = it }
         hideWatched = p.getBoolean("hide_watched", false)
         minSeconds = p.getInt("min_seconds", 0).takeIf { it in minChoices } ?: 0
         mutedWords = p.getString("muted_words", null)?.let { s -> runCatching { JSONArray(s).let { a -> List(a.length()) { a.getString(it) } } }.getOrNull() }.orEmpty()
@@ -191,7 +191,8 @@ object SubscriptionGroups {
         private set
 
     fun init(context: Context) {
-        val p = context.getSharedPreferences("sub_groups", Context.MODE_PRIVATE).also { prefs = it }
+        val p = People.prefs(context, "sub_groups").also { prefs = it }
+        selected = null
         groups = p.getString("groups", null)?.let { s ->
             runCatching {
                 JSONArray(s).let { a ->

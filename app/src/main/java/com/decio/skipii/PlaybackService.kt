@@ -64,11 +64,34 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val resolver = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
 
+    companion object {
+        /** The service while it runs (same process as the app). */
+        private var running: PlaybackService? = null
+        /** Counts [handOver]s: items asked for before the latest one are dropped ([SessionCallback.onAddMediaItems]). */
+        @Volatile
+        private var handOvers = 0
+
+        /** See [handOverNow]; nothing to do when the service isn't running. Main thread. */
+        fun handOver() { running?.handOverNow() }
+
+        /**
+         * Lets go of [surface] on the engine itself, at once (main thread). A SurfaceView's surface is gone
+         * when surfaceDestroyed returns; the MediaController's clear reaches the engine only later, and a
+         * decoder still writing to the dead surface throws. Same process, so the engine is right here.
+         */
+        fun clearVideoSurfaceSync(surface: android.view.Surface) {
+            (running?.session?.player as? ExoPlayer)?.clearVideoSurface(surface)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
-        // The video renderer runs on AvSync's clock offset (TextureView lip sync).
+        running = this
+        // No AvSync shift here: on Android 13+ the picture is a SurfaceView, which shows each frame at its own
+        // time; below 13 it's the old TextureView, where AvSync can't measure anyway (no expected-present
+        // time). AvSync's offset is the Shorts players' (TextureViews); it must not move this one.
         val sources = YouTubeMediaSourceFactory(this)
-        val player = ExoPlayer.Builder(this, SyncedRenderersFactory(this))
+        val player = ExoPlayer.Builder(this, SyncedRenderersFactory(this, shifted = false))
             .setMediaSourceFactory(sources)
             // Auto quality climbs after 2 s of buffer instead of the default 10 s, so a
             // video that starts low reaches HD within a few seconds (YouTube-like).
@@ -112,7 +135,6 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        player.setVideoFrameMetadataListener { _, releaseTimeNs, _, _ -> AvSync.onFrameReleased(releaseTimeNs) }
         // What the engine does that it otherwise keeps to itself: retried loads, stalls, formats (Diagnostics.kt).
         player.addAnalyticsListener(PlaybackDiagnostics(player))
         player.addListener(SponsorSkipper(player))
@@ -144,6 +166,23 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
+    /**
+     * People are switching (People.switchTo), main thread: the video pauses where it is, its spot and last watch
+     * ping go to the person watching it, then the player is emptied without writing that over their saved session.
+     * The next person's own session comes back through their window ([PlayerState.onConnected]).
+     */
+    private fun handOverNow() {
+        handOvers++
+        val player = session?.player ?: return
+        player.pause()
+        resumeSaver?.saveNow()
+        watchTime?.finish()
+        // Released by the saver itself once the next person's items are in (SessionSaver.hold).
+        SessionSaver.hold = true
+        player.stop()
+        player.clearMediaItems()
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         // A window the app has moved on from (a bubble left for the app opened from Home) gets its
         // task removed by System UI; the open window keeps playing. Its task is still listed, as
@@ -166,6 +205,7 @@ class PlaybackService : MediaSessionService() {
     private var widgets: WidgetBridge? = null
 
     override fun onDestroy() {
+        if (running === this) running = null
         UpNextHold.unbind()
         liveGuard?.release()
         resumeSaver?.saveNow()
@@ -191,8 +231,12 @@ class PlaybackService : MediaSessionService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> = resolver.submit<MutableList<MediaItem>> {
-            mediaItems.map { item ->
+        ): ListenableFuture<MutableList<MediaItem>> {
+            // Asked for before people switched (the last person's session, still resolving): never lands in the next
+            // person's player. A failed lookup leaves the player as it is.
+            val asOf = handOvers
+            return resolver.submit<MutableList<MediaItem>> {
+            val resolved = mediaItems.map { item ->
                 // An opened video is already loaded (the player waited for it); this resolves
                 // restored and queued items, which nobody is waiting for yet. One that won't resolve
                 // now (a bot check, no network) is still queued with what the app knows about it: its
@@ -217,6 +261,12 @@ class PlaybackService : MediaSessionService() {
                     )
                     .build()
             }.toMutableList()
+            if (handOvers != asOf) {
+                AppLog.i("Skipii", "people: dropped ${mediaItems.size} items asked for before the switch")
+                throw java.util.concurrent.CancellationException("people switched")
+            }
+            resolved
+            }
         }
     }
 }
@@ -453,8 +503,10 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
         startedAt = android.os.SystemClock.elapsedRealtime()
         live = StreamCache.isLive(id)
         if (player.isPlaying && !live) startStretch()
+        // The account of whoever is watching now, even if people switch before this runs (People.kt).
+        val jar = Account.jar
         io.execute {
-            val started = runCatching { InnerTube.startWatch(id) }
+            val started = runCatching { InnerTube.startWatch(id, jar) }
                 .onFailure { AppLog.w("Skipii", "watch start for $id", it) }.getOrNull()
             main.post { if (videoId == id) session = started }
         }

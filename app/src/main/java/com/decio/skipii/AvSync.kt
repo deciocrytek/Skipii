@@ -50,6 +50,7 @@ object AvSync {
     // UI thread only from here.
 
     private val samples = LongArray(WINDOW)
+    private val sortScratch = LongArray(WINDOW)
     private var sampleCount = 0
     private var nextSample = 0
     private var lastSampledNs = 0L
@@ -99,7 +100,9 @@ object AvSync {
         nextSample = (nextSample + 1) % WINDOW
         if (sampleCount < WINDOW) sampleCount++
         if (sampleCount < MIN_SAMPLES) return
-        val median = samples.copyOf(sampleCount).apply { sort() }[sampleCount / 2]
+        samples.copyInto(sortScratch, endIndex = sampleCount)
+        sortScratch.sort(0, sampleCount)
+        val median = sortScratch[sampleCount / 2]
         val next = median.coerceIn(-MAX_OFFSET_US, MAX_OFFSET_US)
         if (abs(next - offsetUs) >= HYSTERESIS_US) {
             AppLog.i(
@@ -116,14 +119,18 @@ object AvSync {
     private const val MIN_SCHEDULED_NS = 1_000_000L
     private const val MAX_GAP_US = 150_000L
     private const val MAX_OFFSET_US = 100_000L
-    private const val HYSTERESIS_US = 2_000L
+    private const val HYSTERESIS_US = 5_000L
     private const val IDLE_NS = 1_000_000_000L
     private const val DEFAULT_PERIOD_NS = 16_666_667L
 }
 
 /** The default renderers, with the video one replaced by [SyncedVideoRenderer]. */
 @OptIn(UnstableApi::class)
-class SyncedRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+class SyncedRenderersFactory(
+    context: Context,
+    /** False for a player whose picture is a SurfaceView, which shows frames at their own time already. */
+    private val shifted: Boolean = true,
+) : DefaultRenderersFactory(context) {
     override fun buildVideoRenderers(
         context: Context,
         extensionRendererMode: Int,
@@ -135,16 +142,15 @@ class SyncedRenderersFactory(context: Context) : DefaultRenderersFactory(context
         out: ArrayList<Renderer>,
     ) {
         // Same settings DefaultRenderersFactory uses; the app ships no extension decoders.
-        out += SyncedVideoRenderer(
-            MediaCodecVideoRenderer.Builder(context)
-                .setCodecAdapterFactory(codecAdapterFactory)
-                .setMediaCodecSelector(mediaCodecSelector)
-                .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
-                .setEnableDecoderFallback(enableDecoderFallback)
-                .setEventHandler(eventHandler)
-                .setEventListener(eventListener)
-                .setMaxDroppedFramesToNotify(50),
-        )
+        val builder = MediaCodecVideoRenderer.Builder(context)
+            .setCodecAdapterFactory(codecAdapterFactory)
+            .setMediaCodecSelector(mediaCodecSelector)
+            .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+            .setEnableDecoderFallback(enableDecoderFallback)
+            .setEventHandler(eventHandler)
+            .setEventListener(eventListener)
+            .setMaxDroppedFramesToNotify(50)
+        out += if (shifted) SyncedVideoRenderer(builder) else builder.build()
     }
 }
 

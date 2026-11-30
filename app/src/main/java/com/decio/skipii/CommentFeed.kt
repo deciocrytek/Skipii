@@ -42,6 +42,12 @@ object CommentFeed {
         ahead[videoId] = Ahead(System.currentTimeMillis(), aheadScope.async { load(videoId) })
     }
 
+    /** Another person is using Skipii (People.switchTo): pages read with the last one's account are dropped. */
+    fun forget() = synchronized(ahead) {
+        ahead.values.forEach { it.page.cancel() }
+        ahead.clear()
+    }
+
     suspend fun first(videoId: String): CommentsPage {
         val early = synchronized(ahead) { ahead[videoId]?.takeIf { System.currentTimeMillis() - it.at < AheadMs } }
         if (early != null) {

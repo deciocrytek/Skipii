@@ -254,7 +254,7 @@ object CaptionSettings {
     val appLanguage: String get() = AppLanguage.locale.language.ifBlank { "en" }
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("captions", Context.MODE_PRIVATE)
+        prefs = People.prefs(context, "captions")
         show = prefs?.getString(KEY_SHOW, null)?.let { s -> Show.entries.firstOrNull { it.name == s } } ?: Show.Foreign
         look = prefs?.getString(KEY_LOOK, null)?.let { s -> Look.entries.firstOrNull { it.name == s } } ?: Look.Skipii
         size = prefs?.getFloat(KEY_SIZE, 1f) ?: 1f
