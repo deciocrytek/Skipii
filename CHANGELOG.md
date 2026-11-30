@@ -10,6 +10,8 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.14
+
 ### New
 - **Two (or more) people, one phone.** Everyone can have their own Skipii: their own Google account, Home, history, place in each video, searches, queue, bells, muted words, theme, speed and captions. **Hold your picture** at the top right and slide onto a face to switch, or tap **Add** to add someone (with a Google account, or without one). Skipii always opens as whoever used it last. Someone signed in with Google is named after their YouTube channel; only people without an account get a name you type. The video that was playing pauses and stays with its owner; the other person gets their own mini-player back. Downloads stay shared. (Asked for by CaptechOmar, GitHub #103.)
 - **All the YouTube channels on your Google account.** If your Google account runs more than one YouTube channel (brand channels), Skipii asks which one after you sign in, and **Settings › People › Switch channel** changes it any time. Each channel can also be its own person: **Add › Another channel of …** adds one without signing in again.
