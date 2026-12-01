@@ -94,9 +94,5 @@
     <string name="video_level_brightness_min">Helligkeit minimal</string>
     <string name="video_level_brightness_max">Helligkeit 100 Prozent, Maximum</string>
     <string name="video_level_brightness_auto">Helligkeit automatisch</string>
-    <string name="video_autoplay_on">Autoplay an</string>
-    <string name="video_autoplay_off">Autoplay aus</string>
     <string name="video_autoplay_label">Autoplay</string>
-    <string name="video_autoplay_state_on">an</string>
-    <string name="video_autoplay_state_off">aus</string>
 </resources>

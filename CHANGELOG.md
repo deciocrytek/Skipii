@@ -10,6 +10,9 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+### Improved
+- **Autoplay is a switch now.** Beside **More videos** under the player there's an **Autoplay** switch instead of the words "Autoplay on / off", which broke onto two lines on some phones (thanks nsk-47, GitHub #108).
+
 ## 0.6.19
 
 ### New

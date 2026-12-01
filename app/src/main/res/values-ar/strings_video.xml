@@ -95,9 +95,5 @@
     <string name="video_level_brightness_min">السطوع في أدنى مستوى</string>
     <string name="video_level_brightness_max">السطوع 100 بالمئة، الحد الأقصى</string>
     <string name="video_level_brightness_auto">السطوع تلقائي</string>
-    <string name="video_autoplay_on">التشغيل التلقائي مفعّل</string>
-    <string name="video_autoplay_off">التشغيل التلقائي متوقف</string>
     <string name="video_autoplay_label">التشغيل التلقائي</string>
-    <string name="video_autoplay_state_on">مفعّل</string>
-    <string name="video_autoplay_state_off">متوقف</string>
 </resources>

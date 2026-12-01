@@ -94,9 +94,5 @@
     <string name="video_level_brightness_min">Brilho mínimo</string>
     <string name="video_level_brightness_max">Brilho em 100 por cento, máximo</string>
     <string name="video_level_brightness_auto">Brilho automático</string>
-    <string name="video_autoplay_on">Reprodução automática ativada</string>
-    <string name="video_autoplay_off">Reprodução automática desativada</string>
     <string name="video_autoplay_label">Reprodução automática</string>
-    <string name="video_autoplay_state_on">ativada</string>
-    <string name="video_autoplay_state_off">desativada</string>
 </resources>

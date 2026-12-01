@@ -95,9 +95,5 @@
     <string name="video_level_brightness_min">Parlaklık en düşük</string>
     <string name="video_level_brightness_max">Parlaklık yüzde 100, en yüksek</string>
     <string name="video_level_brightness_auto">Parlaklık otomatik</string>
-    <string name="video_autoplay_on">Otomatik oynatma açık</string>
-    <string name="video_autoplay_off">Otomatik oynatma kapalı</string>
     <string name="video_autoplay_label">Otomatik oynatma</string>
-    <string name="video_autoplay_state_on">açık</string>
-    <string name="video_autoplay_state_off">kapalı</string>
 </resources>

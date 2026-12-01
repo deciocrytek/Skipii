@@ -1383,6 +1383,14 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   mini-player, Shorts, Settings › Notifications → app info page, Recents dismiss. Every server Skipii uses chains to roots
   Android 7.0 trusts (GTS → GlobalSign, Sectigo → USERTrust). NOT verified: Google sign-in on Android 7's WebView (frozen at
   Chrome 119), the self-update permission page, a real Android 7 phone's speed, Android 8–9 on screen (no AVD).
+- 0.6.20 (2026-11-30, GitHub #108, nsk-47; Derek: "agree with user"): autoplay beside "More videos" is a real Material switch
+  (Settings' look, `AutoplayToggle`), not the words of 0.6.15–0.6.18 (supersedes those; "Autoplay on" broke onto two lines on
+  the reporter's phone). "Autoplay" + switch, the pair toggles, mirrored and on the left on an RTL-language phone. Strings
+  `video_autoplay_on/off/state_*` removed; `video_autoplay_label` kept (es/vi colons dropped). `MoreVideosHeader` is a custom
+  Layout: the toggle gets what it asks for, up to the row minus the title's intrinsic width + `TitleSlack` 24 dp (never under 40%),
+  its word ellipsized; the title fills the rest. Measuring the title at its own intrinsic width wrapped Arabic "فيديوهات أخرى"
+  onto two lines. Verified on skipii_qa (debug; release playback): English, Arabic, Italian at 360 dp + font 1.3 (one line,
+  "Riproduzi…"), on → next video autoplays, off.
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)

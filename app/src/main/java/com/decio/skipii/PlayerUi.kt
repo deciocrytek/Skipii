@@ -3,6 +3,10 @@ package com.decio.skipii
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -1085,78 +1089,76 @@ private fun MorphingMiniDetails(state: PlayerState, morph: PlayerMorph) {
  * Never dims the video: sits quietly above the floating player bar with Play Now + Cancel.
  */
 /**
- * "More videos" with autoplay's switch as words on the same line (#92, Derek): "Autoplay" + "on" in the theme's colour,
- * or + "off" muted. A tap flips it (remembered per person, Autoplay). "Autoplay" never moves (Derek: align both); only the
- * state word swaps: turning on, "on" rises in from below while "off" rises away; turning off, the reverse. Each blurs and
- * fades as it goes (blur on Android 12+; older phones just fade). Both state words stay composed, so the box is as wide as
- * the longer one and nothing shifts. Movement is drawn only (graphicsLayer), so the row's baseline never moves.
+ * "More videos" with autoplay's switch on the same line (#92; a real switch since #108: the words "Autoplay on" broke onto
+ * two lines on some phones). "Autoplay" + the app's usual Material switch (Settings' look); the whole pair toggles it
+ * (remembered per person, Autoplay). Vertically centred on the title's text, which sits low in SectionTitle's padding.
+ * On an RTL-language phone the switch sits left of the word and is mirrored, as in Settings.
  */
 @Composable
 private fun MoreVideosHeader() {
     val c = MaterialTheme.colorScheme
-    val reduced = rememberReducedMotion()
     val on = Autoplay.on
-    val ink by androidx.compose.animation.animateColorAsState(
-        if (on) c.primary else c.onSurfaceVariant, tween(if (reduced) 100 else 240), label = "autoplayInk",
-    )
-    // The swap: which word is coming in, and how far along (0 → 1). At rest, `shown` is fully in.
-    var shown by remember { mutableStateOf(on) }
-    val swap = remember { Animatable(1f) }
-    LaunchedEffect(on) {
-        if (shown == on) return@LaunchedEffect
-        shown = on
-        swap.snapTo(0f)
-        swap.animateTo(1f, tween(if (reduced) 120 else 300, easing = Motion.Emphasized))
-    }
-    val words = stringResource(if (on) R.string.video_autoplay_on else R.string.video_autoplay_off)
-    Row(Modifier.fillMaxWidth()) {
-        SectionTitle(stringResource(R.string.player_more_videos), Modifier.weight(1f).alignByBaseline())
-        Row(
-            Modifier
-                .alignByBaseline()
-                .padding(end = 12.dp)
-                .pressable(pressedScale = 0.94f) { Autoplay.set(!on) }
-                .semantics(mergeDescendants = true) {
-                    role = androidx.compose.ui.semantics.Role.Switch
-                    contentDescription = words
-                }
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-        ) {
-            val label = @Composable { m: Modifier ->
-                Text(stringResource(R.string.video_autoplay_label), color = ink, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = m)
-            }
-            val state = @Composable { m: Modifier ->
-                Box(m) {
-                    for (word in listOf(true, false)) {
-                        Text(
-                            stringResource(if (word) R.string.video_autoplay_state_on else R.string.video_autoplay_state_off),
-                            color = if (word) c.primary else c.onSurfaceVariant,
-                            fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
-                            modifier = Modifier.graphicsLayer {
-                                val p = swap.value
-                                val incoming = word == shown
-                                // Turning on moves everything up; turning off, down.
-                                val up = if (shown) -1f else 1f
-                                val d = 14.dp.toPx()
-                                val (alphaNow, offset, blurPx) = if (incoming) {
-                                    Triple(p, -up * d * (1f - p), 6.dp.toPx() * (1f - p))
-                                } else {
-                                    Triple(1f - p, up * d * p, 6.dp.toPx() * p)
-                                }
-                                alpha = alphaNow
-                                if (!reduced) {
-                                    translationY = offset
-                                    renderEffect = if (blurPx > 0.5f) androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Decal) else null
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            // Read in the language's own order: on an RTL-language phone the state word sits on the left of the label.
-            if (rememberRtlLanguage()) { state(Modifier.alignByBaseline()); Spacer(Modifier.width(4.dp)); label(Modifier.alignByBaseline()) }
-            else { label(Modifier.alignByBaseline()); Spacer(Modifier.width(4.dp)); state(Modifier.alignByBaseline()) }
+    val label = stringResource(R.string.video_autoplay_label)
+    val rtl = rememberRtlLanguage()
+    // The toggle gets what it asks for, leaving the title its own width plus `TitleSlack` (a title's intrinsic width can come
+    // out short — Arabic wrapped at it); its word is shortened with … only if a long translation (Italian, Portuguese) won't
+    // fit a narrow phone, never below `ToggleMinShare` of the row. The title fills the rest. Never a second line.
+    androidx.compose.ui.layout.Layout(
+        content = {
+            SectionTitle(stringResource(R.string.player_more_videos))
+            AutoplayToggle(on, label, rtl, c)
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { (title, toggle), constraints ->
+        val w = constraints.maxWidth
+        val titleWants = title.maxIntrinsicWidth(constraints.maxHeight) + TitleSlack.roundToPx()
+        val toggleMax = maxOf(w - titleWants, (w * ToggleMinShare).toInt()).coerceIn(0, w)
+        val t = toggle.measure(androidx.compose.ui.unit.Constraints(maxWidth = toggleMax))
+        val rest = (w - t.width).coerceAtLeast(0)
+        val s = title.measure(androidx.compose.ui.unit.Constraints(minWidth = rest, maxWidth = rest))
+        layout(w, maxOf(s.height, t.height)) {
+            s.place(0, 0)
+            t.place(w - t.width, 0)
         }
+    }
+}
+
+private val TitleSlack = 24.dp
+private const val ToggleMinShare = 0.4f
+
+/** "Autoplay" + the switch; the pair toggles it. 12 dp down + 48 dp tall = centred on SectionTitle's line (22 above it, 10 below). */
+@Composable
+private fun AutoplayToggle(on: Boolean, label: String, rtl: Boolean, c: androidx.compose.material3.ColorScheme) {
+    Row(
+        Modifier
+            .padding(top = 12.dp, end = 12.dp)
+            .height(48.dp)
+            .pressable(pressedScale = 0.96f) { Autoplay.set(!on) }
+            .semantics(mergeDescendants = true) {
+                role = androidx.compose.ui.semantics.Role.Switch
+                contentDescription = label
+                toggleableState = androidx.compose.ui.state.ToggleableState(on)
+            }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val word = @Composable { m: Modifier ->
+            Text(
+                label, color = if (on) c.onSurface else c.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = m,
+            )
+        }
+        val toggle = @Composable {
+            CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                androidx.compose.material3.Switch(
+                    checked = on, onCheckedChange = null,
+                    colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.primary),
+                )
+            }
+        }
+        if (rtl) { toggle(); Spacer(Modifier.width(10.dp)); word(Modifier.weight(1f, fill = false)) }
+        else { word(Modifier.weight(1f, fill = false)); Spacer(Modifier.width(10.dp)); toggle() }
     }
 }
 

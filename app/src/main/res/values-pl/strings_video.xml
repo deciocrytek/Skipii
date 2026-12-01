@@ -96,9 +96,5 @@
     <string name="video_level_brightness_min">Jasność minimalna</string>
     <string name="video_level_brightness_max">Jasność 100 procent, maksimum</string>
     <string name="video_level_brightness_auto">Jasność automatyczna</string>
-    <string name="video_autoplay_on">Autoodtwarzanie wł.</string>
-    <string name="video_autoplay_off">Autoodtwarzanie wył.</string>
     <string name="video_autoplay_label">Autoodtwarzanie</string>
-    <string name="video_autoplay_state_on">wł.</string>
-    <string name="video_autoplay_state_off">wył.</string>
 </resources>
