@@ -10,6 +10,8 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.21
+
 ### Fixed
 - **Fullscreen on older Android with a language picked in Skipii.** On Android 7 (and possibly up to Android 12), if you chose Skipii's language yourself (Settings › Language), turning the phone sideways showed the normal player squeezed into the sideways screen instead of going fullscreen. It goes fullscreen again (thanks peteramir, GitHub #109).
 
