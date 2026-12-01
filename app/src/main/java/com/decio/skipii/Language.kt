@@ -120,11 +120,21 @@ object AppLanguage {
      * start: turned sideways, the app still read portrait and never went fullscreen (GitHub #109).
      */
     fun wrap(base: Context): Context {
+        wrapsWindow = false
         if (Build.VERSION.SDK_INT >= 33) return base
         val tag = base.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TAG, "").orEmpty()
         if (tag.isEmpty()) return base
+        wrapsWindow = true
         return base.createConfigurationContext(Configuration().apply { setLocales(LocaleList.forLanguageTags(tag)) })
     }
+
+    /**
+     * The window runs in a wrapped context ([wrap]). Some phones' Android still hand that window a stale
+     * configuration (portrait while it's sideways) even with the locale-only override: a Lenovo K6 Note on
+     * Android 7 did (GitHub #110), the emulator doesn't. [WindowShapedConfiguration] corrects it then.
+     */
+    var wrapsWindow = false
+        private set
 
     private fun applyBelow33() {
         if (Build.VERSION.SDK_INT >= 33) return

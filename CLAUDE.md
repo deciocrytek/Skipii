@@ -1398,6 +1398,17 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   override is now an empty `Configuration()` with only the locale. Never override with a full Configuration copy. Repro on
   `skipii_n`: prefs "language" `tag` = es, open a video, `adb emu sensor set acceleration 9.8:0:0`. Verified (debug + release):
   fullscreen in, upright again out, still Spanish. NOT verified: Android 8–12 (likely the same bug; no AVD fits on the disk).
+- 0.6.22 (2026-12-01, GitHub #110, same reporter): 0.6.21 didn't fix it on the Lenovo (English picked: still stuck; the
+  phone's own Arabic: fine), while the emulator with the reporter's exact setup (Arabic phone, `tag` en, release 0.6.21) worked —
+  that ROM still hands a language-wrapped window a stale configuration. Safety net `WindowShapedConfiguration` (Adaptive.kt, around
+  setContent, only while `AppLanguage.wrapsWindow`): the decor view's size (layout listener) is the truth; when it clearly (1.2×)
+  contradicts `LocalConfiguration`'s orientation, the provided configuration flips orientation and swaps screenWidthDp /
+  screenHeightDp; logs "window config stale: …" (shows in problem reports). Not on near-square screens or in multi-window.
+  Corrects only when the size changed AFTER the configuration last did (`sizeWhenConfigChanged`): on a healthy phone the new
+  configuration lands a moment before the new size (6 false corrections in 3 turns without that check). It always provides the
+  value (never switches between provider and no provider), or a correction would restart the whole window and the player.
+  Verified on skipii_n (debug; release playback): healthy rotations = 0 corrections, fullscreen in/out; a throwaway build with
+  the old full-copy wrap (the stuck case) = corrected, fullscreen in/out, video playing on. NOT verified: the reporter's Lenovo.
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)

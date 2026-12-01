@@ -173,11 +173,13 @@ class MainActivity : ComponentActivity() {
         // Not when the window is rebuilt (the link was already handled; take() clears it anyway).
         if (savedInstanceState == null) IncomingLinks.take(intent)
         setContent {
-            SkipiiTheme {
-                Box(Modifier.fillMaxSize()) {
-                    // Everything a person's window holds (pages, feeds, the player's state) starts over on a switch.
-                    androidx.compose.runtime.key(People.generation) { SkipiiApp() }
-                    PeopleLayer(this@MainActivity)
+            WindowShapedConfiguration(this) {
+                SkipiiTheme {
+                    Box(Modifier.fillMaxSize()) {
+                        // Everything a person's window holds (pages, feeds, the player's state) starts over on a switch.
+                        androidx.compose.runtime.key(People.generation) { SkipiiApp() }
+                        PeopleLayer(this@MainActivity)
+                    }
                 }
             }
         }
