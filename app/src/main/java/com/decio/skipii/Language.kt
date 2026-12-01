@@ -113,12 +113,17 @@ object AppLanguage {
     /** Resources in the app's language, for code with no composition (services, workers, state objects). */
     val resources: Resources get() = pickedResources ?: app.resources
 
-    /** Below Android 13: a window's base context in the picked language (from attachBaseContext). */
+    /**
+     * Below Android 13: a window's base context in the picked language (from attachBaseContext).
+     * The override holds the locale ONLY (an empty Configuration leaves every other field undefined).
+     * A copy of the whole configuration pinned the window's orientation and size as they were at
+     * start: turned sideways, the app still read portrait and never went fullscreen (GitHub #109).
+     */
     fun wrap(base: Context): Context {
         if (Build.VERSION.SDK_INT >= 33) return base
         val tag = base.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TAG, "").orEmpty()
         if (tag.isEmpty()) return base
-        return base.createConfigurationContext(Configuration(base.resources.configuration).apply { setLocales(LocaleList.forLanguageTags(tag)) })
+        return base.createConfigurationContext(Configuration().apply { setLocales(LocaleList.forLanguageTags(tag)) })
     }
 
     private fun applyBelow33() {

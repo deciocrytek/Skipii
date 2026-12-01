@@ -1391,6 +1391,13 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   its word ellipsized; the title fills the rest. Measuring the title at its own intrinsic width wrapped Arabic "فيديوهات أخرى"
   onto two lines. Verified on skipii_qa (debug; release playback): English, Arabic, Italian at 360 dp + font 1.3 (one line,
   "Riproduzi…"), on → next video autoplays, off.
+- 0.6.21 (2026-12-01, GitHub #109, peteramir, Lenovo K6 Note on Android 7; Arabic phone, Skipii set to English): turned
+  sideways, the open player stayed the portrait layout in a landscape window (status bar shown, stage at 60% height) instead of
+  fullscreen. Cause: `AppLanguage.wrap` (below 13, attachBaseContext) built its context from a COPY of the whole Configuration,
+  so the override pinned orientation / screen size as they were at start and `LocalConfiguration` kept saying portrait. The
+  override is now an empty `Configuration()` with only the locale. Never override with a full Configuration copy. Repro on
+  `skipii_n`: prefs "language" `tag` = es, open a video, `adb emu sensor set acceleration 9.8:0:0`. Verified (debug + release):
+  fullscreen in, upright again out, still Spanish. NOT verified: Android 8–12 (likely the same bug; no AVD fits on the disk).
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)
