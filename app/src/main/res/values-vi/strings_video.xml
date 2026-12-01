@@ -95,4 +95,9 @@
     <string name="video_level_brightness_min">Độ sáng tối thiểu</string>
     <string name="video_level_brightness_max">Độ sáng 100 phần trăm, tối đa</string>
     <string name="video_level_brightness_auto">Độ sáng tự động</string>
+    <string name="video_autoplay_on">Tự động phát: bật</string>
+    <string name="video_autoplay_off">Tự động phát: tắt</string>
+    <string name="video_autoplay_label">Tự động phát:</string>
+    <string name="video_autoplay_state_on">bật</string>
+    <string name="video_autoplay_state_off">tắt</string>
 </resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7.1's round launcher icon: the brand mark on a white circle.
+     Android 8+ uses the adaptive icon in mipmap-anydpi-v26 instead. The mark is drawable/ic_launcher_foreground's,
+     scaled from its 108 canvas to 28 units wide. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFFFF" android:pathData="M24,2a22,22 0,1 1,0,44a22,22 0,1 1,0,-44z" />
+    <group android:scaleX="0.6364" android:scaleY="0.6364" android:translateX="-10.364" android:translateY="-10.364">
+        <path android:fillColor="#FF0033"
+            android:pathData="M44.1,37.5h19.8a12.1,12.1 0,0 1,12.1,12.1v8.8a12.1,12.1 0,0 1,-12.1,12.1h-19.8a12.1,12.1 0,0 1,-12.1,-12.1v-8.8a12.1,12.1 0,0 1,12.1,-12.1z" />
+        <group android:scaleX="0.9167" android:scaleY="0.9167" android:translateX="43" android:translateY="43">
+            <path android:fillColor="#FFFFFF"
+                android:pathData="M5.58,16.89l5.77,-4.07c0.56,-0.4 0.56,-1.24 0,-1.63L5.58,7.11C4.91,6.65 4,7.12 4,7.93v8.14c0,0.81 0.91,1.28 1.58,0.82zM13,7.93v8.14c0,0.81 0.91,1.28 1.58,0.82l5.77,-4.07c0.56,-0.4 0.56,-1.24 0,-1.63l-5.77,-4.07c-0.67,-0.47 -1.58,0 -1.58,0.81z" />
+        </group>
+    </group>
+</vector>

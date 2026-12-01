@@ -181,6 +181,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Android 7–8.1 hand focus straight to the first focusable view when one lets go of it (Android 9
+        // stopped that). That was the Compose view, which put it back on the search field: the keyboard came
+        // straight back up after Search / Back. The page's frame takes it instead. Not on TV, where the
+        // remote needs the Compose view focused.
+        if (android.os.Build.VERSION.SDK_INT < 28 && !isTv()) {
+            findViewById<android.view.ViewGroup>(android.R.id.content).apply {
+                isFocusableInTouchMode = true
+                descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            }
+        }
     }
 
     /** A new-video notification tapped while this window is open (singleTop). */
@@ -634,14 +644,17 @@ fun SkipiiApp() {
         val playerLayout = when {
             !wide -> PlayerLayout.Phone
             windowLayout.foldX != null -> PlayerLayout.Book(with(density) { windowLayout.foldX.toDp() })
+            // A tablet held upright (#61, Derek picked A "Stacked" in docs/design/tablet-portrait-player.html): beside
+            // More videos the video was squeezed to a third of the screen, so it goes across and the panes sit under it.
+            maxHeight > maxWidth -> PlayerLayout.Stacked(moreWidth = ((maxWidth - RailWidth - railStart) * 0.42f).coerceIn(240.dp, 400.dp))
             else -> PlayerLayout.Tablet(moreWidth = ((maxWidth - RailWidth - railStart) * 0.38f).coerceIn(300.dp, 460.dp))
         }
         // The player sits right of the rail on a tablet (the rail stays to leave by); elsewhere it takes the screen.
-        val playerStart = if (playerLayout is PlayerLayout.Tablet) RailWidth + railStart else 0.dp
+        val playerStart = if (playerLayout is PlayerLayout.Tablet || playerLayout is PlayerLayout.Stacked) RailWidth + railStart else 0.dp
         // How wide the video is: the left pane on a tablet, the whole screen otherwise.
         val stageWidth = when (playerLayout) {
             is PlayerLayout.Tablet -> maxWidth - playerStart - playerLayout.moreWidth
-            else -> maxWidth
+            else -> maxWidth - playerStart
         }
         val stageFloor = maxOf(StageMinAspect, stageWidth / (maxHeight * StageMaxHeightShare))
         SideEffect { player.stageFloor = stageFloor }
@@ -1056,6 +1069,8 @@ fun SkipiiApp() {
             PlayerSheet.Comments, PlayerSheet.Transcript, PlayerSheet.Chat -> Unit // a panel inside the player (PlayerScreen)
             PlayerSheet.Captions -> CaptionsSheet(player, onDismiss = { player.sheet = null }, onTranscript = { player.sheet = PlayerSheet.Transcript })
             PlayerSheet.Queue -> QueueSheet(player, onDismiss = { player.sheet = null })
+            PlayerSheet.Settings -> PlayerSettingsSheet(player, onDismiss = { player.sheet = null })
+            PlayerSheet.Chapters -> ChaptersSheet(player, onDismiss = { player.sheet = null })
             null -> Unit
         }
         optionsFor?.let { video ->
@@ -1092,7 +1107,7 @@ fun SkipiiApp() {
 }
 
 @Composable
-private fun QueueMessage(player: PlayerState, modifier: Modifier) {
+internal fun QueueMessage(player: PlayerState, modifier: Modifier) {
     val message = player.actionMessage ?: return
     val undo = player.actionUndo?.takeIf { it.first == message }?.second
     LaunchedEffect(message) {

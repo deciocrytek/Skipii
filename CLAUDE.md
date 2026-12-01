@@ -1245,8 +1245,8 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   opens sign-in via `PeopleUi.signInNext`). Settings › People (was Account; `SettingsPage.Account` kept as the enum): everyone, Guest,
   Add, the active person's Google account, what's kept per person, whose notifications; a row opens `PersonSheet`
   (rename, colour, switch, sign out of Google even when not active via `People.signOutOf`, lock, remove with a second tap). Lock =
-  the phone's own (`PersonLock`: BiometricPrompt BIOMETRIC_WEAK | DEVICE_CREDENTIAL on 11+, device credential on 9–10, the
-  keyguard page on 8; needs USE_BIOMETRIC in the manifest — without it authenticate() crashed); asked to switch to, (un)lock or
+  the phone's own (`PersonLock`: BiometricPrompt BIOMETRIC_WEAK | DEVICE_CREDENTIAL on 11+, device credential on 10, the
+  keyguard page on 7–9 (0.6.19: Android 9's BiometricPrompt has no device-credential option and threw without a negative button); needs USE_BIOMETRIC in the manifest — without it authenticate() crashed); asked to switch to, (un)lock or
   remove a locked person; unavailable without a screen lock. NewVideos checks every person's bells (`Bells.readSaved` for the ones
   not active; the Subscriptions-feed fallback only for the active person), subText "For Sara", EXTRA_PERSON → `NewVideos.openingFor`
   → the window switches first (lock asked), then the new window opens the video. Strings `strings_people.xml` (14 languages). Test
@@ -1322,6 +1322,67 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   trending_gaming / trending_podcasts_episodes kiosks (`YouTube.kiosk`, forced US / en). Fetched in parallel, 30 per source,
   dealt in turn (`deal`), no live / upcoming / ≤60 s videos; one page (pull to refresh reloads); all failing = the list's error.
   Logs "top videos: <source> N". Verified on skipii_qa (debug + release): all five sources, the feed under the topics.
+- 0.6.15 issue batch (2026-11-30, Derek's triage of GitHub issues/PRs). Autoplay (#92, `Autoplay` in PlaybackModes.kt, prefs
+  "playback" `autoplay`, per person, default OFF): the switch is WORDS beside "More videos" (`MoreVideosHeader`, PlayerUi.kt:
+  "Autoplay on" primary / "Autoplay off" muted; Derek). With nothing queued, `PlayerState.autoplayNext` = the first of the
+  details' related that isn't live / scheduled / ≤60 s, preferring one `WatchedStore` hasn't seen; `upNext` (queue first, else that)
+  feeds the Up next pill + countdown and `playNextUp`; `autoplayAtEnd` (onEvents, STATE_ENDED, not cancelled) opens it with
+  expand = false. It lives in the UI's PlayerState: with no window (Back out of the app) nothing autoplays. Portrait "on the
+  video" controls (#93): the top row is audio only · PiP · gear, the gear opens `PlayerSettingsSheet` (a sheet: the upright video is
+  too short to hang fullscreen's card from the gear) whose rows open the existing sheets; Derek declined smaller pop-ups. Chapters
+  in fullscreen and on the video (#46): the chapter name beside the time is tappable (fullscreen: the gear's card opens on its new
+  `DropKind.Chapters` page, `SettingsDrop(startPage)`; portrait: `ChaptersSheet` with storyboard thumbs); the hub has a Chapters
+  row; both honour `ChaptersStayOpen`. Long-press on a queued video (#49 part 2): `VideoOptionsSheet` offers Play next
+  (`moveToNext`, only when not already first) + Remove from queue (`removeQueued`, Undo re-adds at the same index) and never Add
+  to queue; the playing video offers neither. The player's own note is now `QueueMessage` (Undo button; the old ActionMessage had
+  none). New-video notifications (#90): a Watch later action when the bell's owner is signed in → `WatchLaterReceiver`
+  (NewVideos.kt, goAsync) saves with THAT person's jar (`Account.jarOf`, `InnerTube.setInPlaylist(jar = …)`), cancels the
+  notification, toasts. Declined (closed not planned): #99 one-line first comment, #34 two-line titles, #49 part 3 "Play in full
+  screen", #36's hold −/+ on the bar for 2× (fights the bar's sideways scrub). Verified on skipii_qa (debug, YouTube playing
+  normally that day): autoplay countdown + advance (several in a row), gear sheet → Chapters sheet → seek, fullscreen chapter
+  card → seek, queued-video menu (Remove only at #1, Play next + Remove further back, Play next moves it up, Remove + Undo).
+  NOT verified: Cancel on autoplay's countdown (adb couldn't hit it in time; same `upNextCancelledFor` path as the queue's),
+  the notification button (needs a signed-in account with a bell), the release build's feel on Derek's Pixel.
+- 0.6.16 (2026-11-30, Derek): upright tablet player (#61, Derek picked A "Stacked" in `docs/design/tablet-portrait-player.html`):
+  `PlayerLayout.Stacked(moreWidth)` when a wide window without a fold is taller than wide (MainActivity): the player right of the
+  rail like `Tablet` (`playerStart`, `statusBleed`), the video across that width (`stageWidth` = window − rail), under it
+  `DetailsList` (weight 1) + `MoreVideosColumn` (42% of the pane, 240–400 dp); panels rest over the details pane. Sideways keeps
+  `Tablet`. Autoplay's words (`MoreVideosHeader`, 0.6.18 after Derek
+  rejected 0.6.16's whole-phrase roll + squish + haptic as "too much" and 0.6.17's plain cross-fade): split strings
+  `video_autoplay_label` + `video_autoplay_state_on/off` (14 languages; on an RTL-language phone the state word sits left of the
+  label). "Autoplay" never moves; the state box holds BOTH words (as wide as the longer), and a 300 ms `Motion.Emphasized` swap
+  moves them in graphicsLayer only: turning on, the new word rises from 14 dp below while the old one rises away; turning off,
+  down; each fades and blurs up to 6 dp (`BlurEffect`, Android 12+; reduced motion = 120 ms fade, no move/blur). Movement is
+  draw-only, so the row's baseline (alignByBaseline with "More videos") never moves — a moving child's baseline dragged an
+  AnimatedContent box along in 0.6.16. Verified:
+  skipii_tablet upright (video full width beside the rail, details left, More videos right, no gap) and sideways unchanged;
+  the 0.6.18 swap on skipii_qa (screen recording at animator scale 8). The tablet AVD showed "Skipii isn't responding" around rotations: its System UI sat at 160% CPU with
+  load 18–20 (it had ANR'd itself before Skipii opened) and Skipii's main thread was waiting in a Binder call, ~0–4% CPU idle —
+  the overloaded emulator, not a loop. Run that AVD alone.
+- 0.6.19 Android 7 (2026-11-30, GitHub #107, peteramir; Derek: "do both", Android 7 + the 8–9 crashes the check found).
+  `minSdk` 24 (was 26). Find what breaks with a lint run limited to NewApi / InlinedApi (a temporary `lint { checkOnly += …;
+  abortOnError = false }` block); it found every spot below except two that only showed on the emulator. Below 26:
+  no notification channels (each `ensureChannel` / `canNotify` returns early; `NotificationCompat` ignores the channel id),
+  `notificationSettingsIntent` (UiKit.kt) = the app's info page (Android 7's notification switch lives there; 8+ the app / channel
+  page), self-update permission = `Settings.Secure.INSTALL_NON_MARKET_APPS` and the Security page (`Updater.canInstallApps`),
+  no picture-in-picture (`PipController.supported` false: Android 7 has it on TVs only, without PictureInPictureParams).
+  Launcher icon: adaptive icons are 8+, so `mipmap/ic_launcher.xml` + `ic_launcher_round.xml` are VECTORS of the brand mark on a
+  white rounded square / circle (Android 5+ draws vector launcher icons; `mipmap-anydpi-v26` still wins on 8+). Found only on
+  the emulator: (1) `AvSync`'s `Choreographer.VsyncCallback` (Android 13) was built when AvSync loaded, so Android 7 threw
+  NoClassDefFoundError on the first video frame; now `by lazy`. Never build an object of a newer-Android interface / class in
+  an initializer, even behind SDK checks elsewhere (lint doesn't see it; Android 8–12 likely crashed the same way while the main
+  player used the shifted renderer, unverified). (2) Android 7–8.1 hand focus to the first focusable view when one is cleared (9
+  stopped that): the Compose view took it and put it back on the search field, so the keyboard came straight back after Search /
+  Back and results never showed. MainActivity makes `android.R.id.content` focusable-in-touch-mode, FOCUS_BEFORE_DESCENDANTS,
+  below 28 except on TV (the remote needs the Compose view focused). Also fixed for 8–9: `onTaskRemoved` read
+  `TaskInfo.taskId` (Android 10; `taskIdOf` uses RecentTaskInfo.id below), and `PersonLock.ask` used BiometricPrompt on 9.
+  Test: AVD `skipii_n` (Android 7.0 google_apis arm64, port 5570). The emulator wants 7.4 GB free for a new data partition and
+  rewrites the config to 6 GB; with the Mac's disk nearly full it starts only if `userdata-qemu.img` already exists (copied from
+  the AVD's userdata.img) — `emulator -avd skipii_n -port 5570 -no-window -no-snapshot -no-audio -partition-size 2048`. Verified
+  (debug; release playback): launch, icon, search + keyboard, playback 480p→720p, tools card without PiP, fullscreen in/out,
+  mini-player, Shorts, Settings › Notifications → app info page, Recents dismiss. Every server Skipii uses chains to roots
+  Android 7.0 trusts (GTS → GlobalSign, Sectigo → USERTrust). NOT verified: Google sign-in on Android 7's WebView (frozen at
+  Chrome 119), the self-update permission page, a real Android 7 phone's speed, Android 8–9 on screen (no AVD).
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)

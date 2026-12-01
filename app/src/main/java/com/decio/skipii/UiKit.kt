@@ -756,3 +756,22 @@ private fun subpaths(icon: ImageVector): List<List<PathNode>> {
     if (current.isNotEmpty()) out += current
     return out
 }
+
+/**
+ * Android's notification page for Skipii, or for one of its channels. Android 7 has no notification
+ * pages of its own: the app's info page holds the notification switch there.
+ */
+fun notificationSettingsIntent(context: android.content.Context, channel: String? = null): android.content.Intent =
+    if (android.os.Build.VERSION.SDK_INT >= 26) {
+        android.content.Intent(
+            if (channel != null) android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+            else android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+        )
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .apply { if (channel != null) putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channel) }
+    } else {
+        android.content.Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:${context.packageName}"),
+        )
+    }

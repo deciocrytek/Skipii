@@ -27,6 +27,7 @@
     <!-- ── Short notes shown at the bottom of the player after an action (PlayerState.kt) ── -->
     <string name="player_playing_next">Playing next</string>
     <string name="player_added_to_queue">Added to queue</string>
+    <string name="player_removed_from_queue">Removed from queue</string>
     <string name="player_like_failed">Couldn\'t update your like.</string>
     <string name="player_subscribe_failed">Couldn\'t update your subscription.</string>
     <!-- "Watch later" is YouTube's own playlist name. -->

@@ -27,6 +27,7 @@
     <!-- ── Short notes shown at the bottom of the player after an action (PlayerState.kt) ── -->
     <string name="player_playing_next">Sẽ phát tiếp theo</string>
     <string name="player_added_to_queue">Đã thêm vào hàng đợi</string>
+    <string name="player_removed_from_queue">Đã xóa khỏi hàng đợi</string>
     <string name="player_like_failed">Không thể cập nhật lượt thích của bạn.</string>
     <string name="player_subscribe_failed">Không thể cập nhật gói đăng ký của bạn.</string>
     <!-- "Watch later" is YouTube's own playlist name. -->

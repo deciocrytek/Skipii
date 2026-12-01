@@ -62,8 +62,13 @@ object AvSync {
     private var framePeriodNs = 0L
     private var usedVsyncNs = 0L
 
+    // Lazy: Choreographer.VsyncCallback is Android 13. Built eagerly, the class that implements it was
+    // created when AvSync first loaded, and Android 7 refused it (NoClassDefFoundError on the first video frame).
+    @get:RequiresApi(33)
+    private val vsync by lazy { vsyncCallback() }
+
     @RequiresApi(33)
-    private val vsync = object : Choreographer.VsyncCallback {
+    private fun vsyncCallback() = object : Choreographer.VsyncCallback {
         override fun onVsync(data: Choreographer.FrameData) {
             val timeline = data.preferredFrameTimeline
             frameVsyncNs = data.frameTimeNanos

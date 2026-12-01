@@ -316,6 +316,7 @@ object LiveReminders {
     /** Notifications allowed for the app and not blocked for "Live reminders". */
     fun canNotify(context: Context): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (android.os.Build.VERSION.SDK_INT < 26) return true // no channels on Android 7
         val manager = context.getSystemService(NotificationManager::class.java) ?: return true
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, str(R.string.live_reminder_channel), NotificationManager.IMPORTANCE_HIGH).apply {

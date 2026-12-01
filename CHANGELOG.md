@@ -10,6 +10,21 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+### New
+- **Android 7.** Skipii now installs on Android 7 phones, not just Android 8 and newer (asked for by peteramir, GitHub #107). A few things need a newer Android and are left out there: picture-in-picture, the live activity and some vibrations. Signing in with Google may not work on Android 7, because its built-in web browser stopped getting updates in 2023; everything else works signed out.
+- **Autoplay.** Tap **Autoplay off** beside **More videos** under the player to turn it on (the on / off word slides into place, and Skipii remembers your choice): when a video ends and nothing is queued, the first of More videos plays next (one you haven't watched yet when there is one). The usual **Up next** countdown shows first, with **Cancel** to stop at the end instead (#92).
+- **Chapter list everywhere.** In fullscreen, and with the controls on the video, tap the chapter name next to the time (or find **Chapters** behind the gear) for the full list; tap one to jump there. **Keep chapters open** in Settings › Playback works there too (#46).
+- **Watch later on new-video notifications.** Signed in, a new-video notification has a **Watch later** button that saves the video without opening Skipii (#90).
+
+### Improved
+- **One gear for the controls on the video.** With the controls on the video, speed, quality, captions and audio language now sit behind one gear button, as in fullscreen. It opens a sheet listing each with what it's set to (#93).
+- **The player on a tablet held upright** (#61). The video now goes across the whole width beside the side bar, with the title, buttons and comments under it on the left and More videos on the right. It used to be squeezed into a third of the screen, with its buttons crowding each other, a big empty gap under the title and the buttons cut off. Held sideways, tablets look as before.
+- **Long-pressing a video that's already queued** offers **Play next** (moves it up) and **Remove from queue** instead of adding it a second time. **Undo** puts it back (#49).
+
+### Fixed
+- **Android 9:** locking a person (Settings › People) closed Skipii. It now asks for the phone's screen lock.
+- **Android 8 and 9:** swiping Skipii away from Recents could close it with an error instead of stopping the video.
+
 ## 0.6.14
 
 ### New

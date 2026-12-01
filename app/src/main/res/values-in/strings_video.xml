@@ -94,4 +94,9 @@
     <string name="video_level_brightness_min">Kecerahan minimum</string>
     <string name="video_level_brightness_max">Kecerahan 100 persen, maksimum</string>
     <string name="video_level_brightness_auto">Kecerahan otomatis</string>
+    <string name="video_autoplay_on">Putar otomatis aktif</string>
+    <string name="video_autoplay_off">Putar otomatis nonaktif</string>
+    <string name="video_autoplay_label">Putar otomatis</string>
+    <string name="video_autoplay_state_on">aktif</string>
+    <string name="video_autoplay_state_off">nonaktif</string>
 </resources>

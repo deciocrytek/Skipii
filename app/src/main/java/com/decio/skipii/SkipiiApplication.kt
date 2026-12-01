@@ -35,6 +35,7 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         FullscreenSwipes.init(this)
         SeekStep.init(this)
         ChaptersStayOpen.init(this)
+        Autoplay.init(this)
         BackgroundPlay.init(this)
         AutoPip.init(this)
         LiveControls.init(this)

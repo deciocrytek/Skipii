@@ -26,6 +26,7 @@
     <!-- ── Short notes shown at the bottom of the player after an action (PlayerState.kt) ── -->
     <string name="player_playing_next">Diputar berikutnya</string>
     <string name="player_added_to_queue">Ditambahkan ke antrean</string>
+    <string name="player_removed_from_queue">Dihapus dari antrean</string>
     <string name="player_like_failed">Tidak dapat memperbarui suka Anda.</string>
     <string name="player_subscribe_failed">Tidak dapat memperbarui langganan Anda.</string>
     <!-- "Watch later" is YouTube's own playlist name. -->

@@ -150,7 +150,13 @@ fun VideoOptionsSheet(
             }
         }
         // A scheduled stream can't be queued (nothing to play yet) or downloaded; a live one can't be downloaded.
-        if (!video.upcoming) {
+        // A video already in the queue (#49) can move up to next or leave it, never be queued a second time;
+        // the one playing has nothing to queue.
+        val queuedAt = player.queue.indexOfFirst { it.id == video.id }
+        if (queuedAt >= 0) {
+            if (queuedAt > 0) OptionRow(Icons.Rounded.PlaylistPlay, stringResource(R.string.ui_play_next)) { player.moveToNext(queuedAt); onDismiss() }
+            OptionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.ui_remove_from_queue)) { player.removeQueued(queuedAt); onDismiss() }
+        } else if (!video.upcoming && player.current?.id != video.id) {
             OptionRow(Icons.Rounded.PlaylistPlay, stringResource(R.string.ui_play_next)) { player.playNext(video); onDismiss() }
             OptionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.ui_add_to_queue)) { player.addToQueue(video); onDismiss() }
         }

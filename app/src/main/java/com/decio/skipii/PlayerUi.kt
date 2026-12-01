@@ -1,5 +1,8 @@
 package com.decio.skipii
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -14,6 +17,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -150,6 +154,8 @@ sealed interface PlayerLayout {
     data class Tablet(val moreWidth: Dp) : PlayerLayout
     /** An open foldable: the video across the top; details and comments on the left page (up to the fold at [foldX]), More videos on the right. */
     data class Book(val foldX: Dp) : PlayerLayout
+    /** A tablet held upright (#61): beside the rail, the video across the top; under it details and comments, More videos [moreWidth] wide on the right. */
+    data class Stacked(val moreWidth: Dp) : PlayerLayout
 }
 
 @Composable
@@ -240,7 +246,8 @@ fun PlayerScreen(
                 .graphicsLayer { alpha = ramp(morph.progress.value, DetailsFadeStart) }
                 .background(Brush.verticalGradient(listOf(c.primaryContainer.copy(alpha = 0.75f), c.surface))),
         )
-        ActionMessage(state, Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(bottom = bottomClearance + 8.dp))
+        // The pages' note, Undo included (removing from the queue, muting a channel).
+        QueueMessage(state, Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(bottom = bottomClearance + 8.dp))
         UpNextPill(
             state = state,
             suppressed = barBusy || state.sheet != null || state.actionMessage != null || !state.expanded || morph.dragging,
@@ -402,7 +409,7 @@ fun PlayerScreen(
             if (layout == PlayerLayout.Phone) {
                     val related = details?.related.orEmpty()
                     if (related.isNotEmpty()) {
-                        item(key = "moreTitle") { SectionTitle(stringResource(R.string.player_more_videos)) }
+                        item(key = "moreTitle") { MoreVideosHeader() }
                         items(related, key = { "rel-" + it.id }) { video ->
                             // Swipe right to queue, as on every list of videos (Swipe.kt).
                             SwipeVideo(video, Modifier.padding(horizontal = 20.dp), inset = VideoRowInset, corner = VideoRowCorner) {
@@ -442,6 +449,19 @@ fun PlayerScreen(
                         state, onOpen,
                         // The bar is centred on the screen, so it stands over this column too.
                         contentPadding = PaddingValues(top = top + 4.dp, bottom = bottomClearance + 16.dp),
+                        modifier = Modifier.width(layout.moreWidth).fillMaxHeight().then(listLook),
+                    )
+                }
+            }
+            // A tablet held upright: as the open foldable, but beside the rail and split by More videos' width.
+            is PlayerLayout.Stacked -> Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(top + StageTopGap))
+                VideoStage(state, morph, fold, onCollapse, onFullscreen, interactive)
+                if (!showDetails) Spacer(Modifier.weight(1f)) else Row(Modifier.weight(1f)) {
+                    DetailsList(Modifier.weight(1f))
+                    MoreVideosColumn(
+                        state, onOpen,
+                        contentPadding = PaddingValues(bottom = bottomClearance + 16.dp),
                         modifier = Modifier.width(layout.moreWidth).fillMaxHeight().then(listLook),
                     )
                 }
@@ -492,6 +512,7 @@ fun PlayerScreen(
                 when (layout) {
                     is PlayerLayout.Book -> Modifier.fillMaxHeight().width(layout.foldX)
                     is PlayerLayout.Tablet -> Modifier.fillMaxSize().padding(end = layout.moreWidth)
+                    is PlayerLayout.Stacked -> Modifier.fillMaxSize().padding(end = layout.moreWidth)
                     PlayerLayout.Phone -> Modifier.fillMaxSize()
                 }
                     .graphicsLayer {
@@ -543,7 +564,7 @@ private fun MoreVideosColumn(state: PlayerState, onOpen: (VideoItem) -> Unit, co
         else -> related
     }
     LazyColumn(modifier, contentPadding = contentPadding) {
-        item(key = "title") { SectionTitle(stringResource(R.string.player_more_videos)) }
+        item(key = "title") { MoreVideosHeader() }
         if (fromChannel.isNotEmpty() && fromChannel.size < related.size) item(key = "filters") {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
@@ -936,23 +957,6 @@ private fun DownloadPill(video: VideoItem, onClick: () -> Unit) {
     }
 }
 
-/** Brief confirmation or failure note for account actions; clears itself. */
-@Composable
-private fun ActionMessage(state: PlayerState, modifier: Modifier) {
-    val message = state.actionMessage ?: return
-    LaunchedEffect(message) {
-        kotlinx.coroutines.delay(2_500)
-        state.actionMessage = null
-    }
-    val c = MaterialTheme.colorScheme
-    Box(
-        modifier
-            .clip(CircleShape)
-            .background(c.inverseSurface)
-            .padding(horizontal = 18.dp, vertical = 11.dp),
-    ) { Text(message, color = c.inverseOnSurface, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-}
-
 // ── Mini player ────────────────────────────────────────────────────────────────
 
 @Composable
@@ -1080,6 +1084,82 @@ private fun MorphingMiniDetails(state: PlayerState, morph: PlayerMorph) {
  * Calm "Up Next" countdown pill in the final 8 seconds of a video when a queue item follows.
  * Never dims the video: sits quietly above the floating player bar with Play Now + Cancel.
  */
+/**
+ * "More videos" with autoplay's switch as words on the same line (#92, Derek): "Autoplay" + "on" in the theme's colour,
+ * or + "off" muted. A tap flips it (remembered per person, Autoplay). "Autoplay" never moves (Derek: align both); only the
+ * state word swaps: turning on, "on" rises in from below while "off" rises away; turning off, the reverse. Each blurs and
+ * fades as it goes (blur on Android 12+; older phones just fade). Both state words stay composed, so the box is as wide as
+ * the longer one and nothing shifts. Movement is drawn only (graphicsLayer), so the row's baseline never moves.
+ */
+@Composable
+private fun MoreVideosHeader() {
+    val c = MaterialTheme.colorScheme
+    val reduced = rememberReducedMotion()
+    val on = Autoplay.on
+    val ink by androidx.compose.animation.animateColorAsState(
+        if (on) c.primary else c.onSurfaceVariant, tween(if (reduced) 100 else 240), label = "autoplayInk",
+    )
+    // The swap: which word is coming in, and how far along (0 → 1). At rest, `shown` is fully in.
+    var shown by remember { mutableStateOf(on) }
+    val swap = remember { Animatable(1f) }
+    LaunchedEffect(on) {
+        if (shown == on) return@LaunchedEffect
+        shown = on
+        swap.snapTo(0f)
+        swap.animateTo(1f, tween(if (reduced) 120 else 300, easing = Motion.Emphasized))
+    }
+    val words = stringResource(if (on) R.string.video_autoplay_on else R.string.video_autoplay_off)
+    Row(Modifier.fillMaxWidth()) {
+        SectionTitle(stringResource(R.string.player_more_videos), Modifier.weight(1f).alignByBaseline())
+        Row(
+            Modifier
+                .alignByBaseline()
+                .padding(end = 12.dp)
+                .pressable(pressedScale = 0.94f) { Autoplay.set(!on) }
+                .semantics(mergeDescendants = true) {
+                    role = androidx.compose.ui.semantics.Role.Switch
+                    contentDescription = words
+                }
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        ) {
+            val label = @Composable { m: Modifier ->
+                Text(stringResource(R.string.video_autoplay_label), color = ink, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = m)
+            }
+            val state = @Composable { m: Modifier ->
+                Box(m) {
+                    for (word in listOf(true, false)) {
+                        Text(
+                            stringResource(if (word) R.string.video_autoplay_state_on else R.string.video_autoplay_state_off),
+                            color = if (word) c.primary else c.onSurfaceVariant,
+                            fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                            modifier = Modifier.graphicsLayer {
+                                val p = swap.value
+                                val incoming = word == shown
+                                // Turning on moves everything up; turning off, down.
+                                val up = if (shown) -1f else 1f
+                                val d = 14.dp.toPx()
+                                val (alphaNow, offset, blurPx) = if (incoming) {
+                                    Triple(p, -up * d * (1f - p), 6.dp.toPx() * (1f - p))
+                                } else {
+                                    Triple(1f - p, up * d * p, 6.dp.toPx() * p)
+                                }
+                                alpha = alphaNow
+                                if (!reduced) {
+                                    translationY = offset
+                                    renderEffect = if (blurPx > 0.5f) androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Decal) else null
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            // Read in the language's own order: on an RTL-language phone the state word sits on the left of the label.
+            if (rememberRtlLanguage()) { state(Modifier.alignByBaseline()); Spacer(Modifier.width(4.dp)); label(Modifier.alignByBaseline()) }
+            else { label(Modifier.alignByBaseline()); Spacer(Modifier.width(4.dp)); state(Modifier.alignByBaseline()) }
+        }
+    }
+}
+
 @Composable
 private fun UpNextPill(
     state: PlayerState,
@@ -1089,7 +1169,7 @@ private fun UpNextPill(
     val c = MaterialTheme.colorScheme
     val reduced = rememberReducedMotion()
     val liveCountdown = if (suppressed) null else state.upNextCountdown
-    val liveNext = if (liveCountdown != null) state.queue.firstOrNull() else null
+    val liveNext = if (liveCountdown != null) state.upNext else null
     val active = liveCountdown != null && liveNext != null
     // Hold the last displayed item during exit so the pill glides out cleanly instead of snapping empty.
     var shownNext by remember { mutableStateOf<VideoItem?>(null) }

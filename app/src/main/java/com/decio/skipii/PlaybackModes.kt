@@ -205,6 +205,28 @@ object ChaptersStayOpen {
 }
 
 /**
+ * Autoplay (#92): with nothing queued, the first of More videos plays when a video ends, with the Up next countdown
+ * first. Switched by the words beside "More videos" (Derek); off by default, as Skipii always stopped at the end.
+ */
+object Autoplay {
+    private const val KEY = "autoplay"
+    private var prefs: SharedPreferences? = null
+
+    var on by mutableStateOf(false)
+        private set
+
+    fun init(context: Context) {
+        prefs = People.prefs(context, "playback")
+        on = prefs?.getBoolean(KEY, false) == true
+    }
+
+    fun set(value: Boolean) {
+        on = value
+        prefs?.edit()?.putBoolean(KEY, value)?.apply()
+    }
+}
+
+/**
  * Picture-in-picture by itself (#42): leaving the app (Home, Recents, another app) while a video plays
  * turns it into the floating window. Off by default (Derek): background play is audio only then.
  */

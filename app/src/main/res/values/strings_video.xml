@@ -95,4 +95,11 @@
     <string name="video_level_brightness_min">Brightness minimum</string>
     <string name="video_level_brightness_max">Brightness 100 percent, maximum</string>
     <string name="video_level_brightness_auto">Brightness set to automatic</string>
+    <!-- Tappable words beside "More videos": the next related video plays when this one ends (#92). -->
+    <string name="video_autoplay_on">Autoplay on</string>
+    <string name="video_autoplay_off">Autoplay off</string>
+    <!-- The same switch split in two, so the first word stays put while on / off swap (MoreVideosHeader). -->
+    <string name="video_autoplay_label">Autoplay</string>
+    <string name="video_autoplay_state_on">on</string>
+    <string name="video_autoplay_state_off">off</string>
 </resources>

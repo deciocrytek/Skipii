@@ -26,6 +26,7 @@
     <!-- ── Short notes shown at the bottom of the player after an action (PlayerState.kt) ── -->
     <string name="player_playing_next">次に再生</string>
     <string name="player_added_to_queue">キューに追加しました</string>
+    <string name="player_removed_from_queue">キューから削除しました</string>
     <string name="player_like_failed">評価を更新できませんでした。</string>
     <string name="player_subscribe_failed">チャンネル登録を更新できませんでした。</string>
     <!-- "Watch later" is YouTube's own playlist name. -->

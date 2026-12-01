@@ -97,7 +97,7 @@ object LiveControls {
 
     /** Notifications allowed and Live Updates not turned off for Skipii in Android's settings. */
     fun canPromote(context: Context): Boolean {
-        if (!supported(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT < 36 || !supported(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!manager.canPostPromotedNotifications()) return false
         return manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
@@ -106,13 +106,13 @@ object LiveControls {
     /** Android's page for Skipii's Live Updates (the app's notification page if it has none, or notifications are off). */
     fun openSettings(context: Context) {
         val appOff = !NotificationManagerCompat.from(context).areNotificationsEnabled()
-        val action = if (!appOff && Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= SDK_36_1) Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
-        val intent = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = if (!appOff && Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= SDK_36_1) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        } else {
+            notificationSettingsIntent(context)
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }.recoverCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            context.startActivity(notificationSettingsIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { AppLog.w(TAG, "live activity: no notification settings page (${it.message})") }
     }
 
@@ -388,6 +388,7 @@ class LiveActivity(
     }
 
     private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < 26) return // no channels on Android 7
         // Created again every time: that only renames it (the app's language); the importance the person chose stays.
         manager.createNotificationChannel(
             NotificationChannel(LiveControls.CHANNEL, str(R.string.app_live_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {

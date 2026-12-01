@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -183,12 +184,18 @@ class PlaybackService : MediaSessionService() {
         player.clearMediaItems()
     }
 
+    /** A task's id. `TaskInfo.taskId` is Android 10+; before it the same number is RecentTaskInfo's `id`. */
+    private fun taskIdOf(task: ActivityManager.AppTask): Int? = runCatching {
+        val info = task.taskInfo // throws once the task is gone
+        if (Build.VERSION.SDK_INT >= 29) info.taskId else @Suppress("DEPRECATION") info.id
+    }.getOrNull()
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         // A window the app has moved on from (a bubble left for the app opened from Home) gets its
         // task removed by System UI; the open window keeps playing. Its task is still listed, as
         // the removed one no longer is by now.
         val open = MainActivity.openTaskId()
-        if (open != null && getSystemService(ActivityManager::class.java).appTasks.any { it.taskInfo.taskId == open }) {
+        if (open != null && getSystemService(ActivityManager::class.java).appTasks.any { taskIdOf(it) == open }) {
             AppLog.i("Skipii", "an older window's task was removed; still open in task $open, playing on")
             return
         }

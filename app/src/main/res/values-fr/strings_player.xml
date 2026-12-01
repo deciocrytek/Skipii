@@ -28,6 +28,7 @@
     <!-- ── Short notes shown at the bottom of the player after an action (PlayerState.kt) ── -->
     <string name="player_playing_next">Sera lue ensuite</string>
     <string name="player_added_to_queue">Ajoutée à la file d\'attente</string>
+    <string name="player_removed_from_queue">Retirée de la file d\'attente</string>
     <string name="player_like_failed">Impossible de mettre à jour votre J\'aime.</string>
     <string name="player_subscribe_failed">Impossible de mettre à jour votre abonnement.</string>
     <!-- "Watch later" is YouTube's own playlist name. -->

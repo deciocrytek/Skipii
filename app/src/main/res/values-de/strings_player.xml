@@ -27,6 +27,7 @@
     <!-- ── Short notes shown at the bottom of the player after an action (PlayerState.kt) ── -->
     <string name="player_playing_next">Wird als Nächstes abgespielt</string>
     <string name="player_added_to_queue">Zur Wiedergabeliste hinzugefügt</string>
+    <string name="player_removed_from_queue">Aus der Wiedergabeliste entfernt</string>
     <string name="player_like_failed">Deine Bewertung konnte nicht aktualisiert werden.</string>
     <string name="player_subscribe_failed">Dein Abo konnte nicht aktualisiert werden.</string>
     <!-- "Watch later" is YouTube's own playlist name ("Später ansehen"). -->

@@ -278,6 +278,7 @@ object People {
         FullscreenSwipes.init(context)
         SeekStep.init(context)
         ChaptersStayOpen.init(context)
+        Autoplay.init(context)
         BackgroundPlay.init(context)
         AutoPip.init(context)
         LiveControls.init(context)
@@ -349,12 +350,13 @@ object PersonLock {
     fun available(context: Context): Boolean = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
     /**
-     * Asks for the phone's lock, then [onPass]. Android 9+: BiometricPrompt (fingerprint / face, or the PIN);
-     * older phones: the screen-lock page ([MainActivity.confirmCredential]).
+     * Asks for the phone's lock, then [onPass]. Android 10+: BiometricPrompt (fingerprint / face, or the PIN);
+     * older phones: the screen-lock page ([MainActivity.confirmCredential]). Android 9's BiometricPrompt can't
+     * offer the PIN (setDeviceCredentialAllowed is Android 10) and crashed there without a Cancel button.
      */
     fun ask(activity: Activity, title: String, onFail: () -> Unit = {}, onPass: () -> Unit) {
         if (!available(activity)) { onPass(); return }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val executor = activity.mainExecutor
             val builder = android.hardware.biometrics.BiometricPrompt.Builder(activity).setTitle(title)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

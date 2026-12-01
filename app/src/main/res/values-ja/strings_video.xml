@@ -94,4 +94,9 @@
     <string name="video_level_brightness_min">明るさ 最小</string>
     <string name="video_level_brightness_max">明るさ 100 パーセント、最大</string>
     <string name="video_level_brightness_auto">明るさ 自動</string>
+    <string name="video_autoplay_on">自動再生オン</string>
+    <string name="video_autoplay_off">自動再生オフ</string>
+    <string name="video_autoplay_label">自動再生</string>
+    <string name="video_autoplay_state_on">オン</string>
+    <string name="video_autoplay_state_off">オフ</string>
 </resources>

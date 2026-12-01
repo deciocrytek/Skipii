@@ -2,6 +2,11 @@ package com.decio.skipii
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
@@ -192,6 +197,8 @@ fun VideoContent(
     fun touched() { touchedAt = System.nanoTime() }
     // Fullscreen's quality and speed pickers (OverlayDrop, GitHub #25 / #31): the controls stay up while one is open.
     var drop by remember { mutableStateOf<DropKind?>(null) }
+    /** The page the settings card opens on: its own rows, or (from the chapter name, #46) the chapter list. */
+    var dropPage by remember { mutableStateOf<DropKind?>(null) }
     LaunchedEffect(controlsVisible, state.isPlaying, touchedAt, drop) {
         if (controlsVisible && state.isPlaying && drop == null) {
             delay(Motion.ControlsHideMs)
@@ -532,7 +539,7 @@ fun VideoContent(
                 return true
             }
             Box(Modifier.fillMaxSize().then(inset).onGloballyPositioned { dropAnchors[0] = it }) {
-                // Top row: the title (fullscreen); audio only (portrait), speed, quality, picture-in-picture.
+                // Top row: the lock + title (fullscreen) or audio only (portrait); picture-in-picture; the gear.
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -568,83 +575,29 @@ fun VideoContent(
                             Icon(Icons.Outlined.Headphones, null, tint = ink, modifier = Modifier.size(tool * 0.5f))
                         }
                     }
-                    if (fullscreen) {
-                        // 0.6.0 (Derek approved section 5 of docs/design/skipii-2.html): fullscreen's speed, quality,
-                        // captions and audio live behind one gear; a dot says one of them isn't at its default.
-                        if (pip?.supported == true) {
-                            OverlayTile(stringResource(R.string.video_pip), enabled, tool, onClick = {
-                                controlsVisible = false
-                                if (!pip.enter(state.videoAspect)) state.actionMessage = str(R.string.video_pip_off)
-                            }) { ink -> Icon(Icons.Rounded.PictureInPictureAlt, null, tint = ink, modifier = Modifier.size(tool * 0.5f)) }
-                        }
-                        val changed = !PlaybackSpeed.isNormal(state.speed) || state.captions.on || state.isDubbedAudio
-                        Box {
-                            OverlayTile(
-                                stringResource(R.string.video_settings), enabled, tool, filled = drop == DropKind.Settings,
-                                modifier = Modifier.onGloballyPositioned { dropAnchors[1] = it },
-                                onClick = { touched(); toggleDrop(DropKind.Settings, 1) },
-                            ) { ink -> Icon(Icons.Rounded.Settings, null, tint = ink, modifier = Modifier.size(tool * 0.52f)) }
-                            if (changed && drop != DropKind.Settings) Box(
-                                Modifier.align(Alignment.TopEnd).padding(5.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                            )
-                        }
-                    } else {
-                    val stickySpeed = PlaybackSpeed.remember && !PlaybackSpeed.isNormal(state.speed)
-                    OverlayPill(
-                        PlaybackSpeed.label(state.speed) + "×", stringResource(R.string.video_playback_speed), enabled, tool, filled = stickySpeed,
-                        modifier = Modifier.onGloballyPositioned { dropAnchors[2] = it },
-                    ) {
-                        touched()
-                        if (!toggleDrop(DropKind.Speed, 2)) state.sheet = PlayerSheet.Speed
-                    }
-                    // Audio track (only when a video has multiple tracks; filled pill with language code while dubbed).
-                    if (state.audioTracks.size > 1) {
-                        val dubbed = state.isDubbedAudio
-                        val activeCode = state.activeAudioTrack?.shortCode
-                        // A 360 dp phone's portrait row (audio only, speed, audio, CC, "Auto · 1080p", PiP) has no
-                        // room for the code too: there the filled tile alone says a dub is on.
-                        val roomy = fullscreen || LocalConfiguration.current.screenWidthDp >= 400
-                        OverlayAudioButton(
-                            code = activeCode.takeIf { dubbed && roomy },
-                            description = stringResource(R.string.video_audio_track),
-                            enabled = enabled,
-                            size = tool,
-                            filled = dubbed,
-                            modifier = Modifier.onGloballyPositioned { dropAnchors[4] = it },
-                        ) {
-                            touched()
-                            if (!toggleDrop(DropKind.Audio, 4)) state.sheet = PlayerSheet.Audio
-                        }
-                    }
-                    // Captions (filled while on): fullscreen's card, or the sheet.
-                    if (state.captions.tracks.isNotEmpty()) {
-                        OverlayTile(
-                            stringResource(R.string.video_captions), enabled, tool, filled = state.captions.on,
-                            modifier = Modifier.onGloballyPositioned { dropAnchors[3] = it },
-                            onClick = {
-                                touched()
-                                // On at once (no second press); the card / sheet is there to pick another language.
-                                state.captions.turn(true)
-                                if (!toggleDrop(DropKind.Captions, 3)) state.sheet = PlayerSheet.Captions
-                            },
-                        ) { ink -> Icon(Icons.Rounded.ClosedCaption, null, tint = ink, modifier = Modifier.size(tool * 0.52f)) }
-                    }
-                    // The label is the resolution actually decoded; the requested one until known.
-                    (state.decodedHeight?.let { "${it}p" } ?: state.details?.quality)?.let { quality ->
-                        OverlayPill(
-                            if (QualityPreference.height == null) stringResource(R.string.video_quality_auto) + " · $quality" else quality, stringResource(R.string.video_quality), enabled, tool,
-                            modifier = Modifier.onGloballyPositioned { dropAnchors[1] = it },
-                        ) {
-                            touched()
-                            if (!toggleDrop(DropKind.Quality, 1)) state.sheet = PlayerSheet.Quality
-                        }
-                    }
-                    if (pip?.supported == true && !state.audioOnlyDownload) {
+                    // 0.6.0 (Derek approved section 5 of docs/design/skipii-2.html): speed, quality, captions, audio and
+                    // chapters live behind one gear; a dot says one of them isn't at its default. Fullscreen hangs its card
+                    // from the gear; portrait's video is too short for it, so there the gear opens a sheet (#93).
+                    if (pip?.supported == true && (fullscreen || !state.audioOnlyDownload)) {
                         OverlayTile(stringResource(R.string.video_pip), enabled, tool, onClick = {
                             controlsVisible = false
                             if (!pip.enter(state.videoAspect)) state.actionMessage = str(R.string.video_pip_off)
                         }) { ink -> Icon(Icons.Rounded.PictureInPictureAlt, null, tint = ink, modifier = Modifier.size(tool * 0.5f)) }
                     }
+                    val changed = !PlaybackSpeed.isNormal(state.speed) || state.captions.on || state.isDubbedAudio
+                    Box {
+                        OverlayTile(
+                            stringResource(R.string.video_settings), enabled, tool, filled = drop == DropKind.Settings,
+                            modifier = Modifier.onGloballyPositioned { dropAnchors[1] = it },
+                            onClick = {
+                                touched()
+                                dropPage = null
+                                if (!toggleDrop(DropKind.Settings, 1)) state.sheet = PlayerSheet.Settings
+                            },
+                        ) { ink -> Icon(Icons.Rounded.Settings, null, tint = ink, modifier = Modifier.size(tool * 0.52f)) }
+                        if (changed && drop != DropKind.Settings) Box(
+                            Modifier.align(Alignment.TopEnd).padding(5.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        )
                     }
                 }
                 // −10 · play · +10, as on the pill; play a circle a size up from the skips.
@@ -698,9 +651,16 @@ fun VideoContent(
                                 color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                             )
                             state.chapterAt(shownMs)?.let {
+                                // A tap opens the chapter list (#46): fullscreen's card, portrait's sheet.
                                 Text(
                                     " · $it", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.pressable(enabled = enabled, pressedScale = 0.96f) {
+                                        touched()
+                                        dropPage = DropKind.Chapters
+                                        // Already open: SettingsDrop turns to the list itself.
+                                        if (drop != DropKind.Settings && !toggleDrop(DropKind.Settings, 1)) state.sheet = PlayerSheet.Chapters
+                                    },
                                 )
                             }
                         }
@@ -742,7 +702,7 @@ fun VideoContent(
                         }
                     }
                 }
-                if (fullscreen) SettingsDrop(state, drop == DropKind.Settings, dropAnchor, dropRoom, onClose = { drop = null })
+                if (fullscreen) SettingsDrop(state, drop == DropKind.Settings, dropAnchor, dropRoom, startPage = dropPage, onClose = { drop = null })
             }
         }
         if (edge != null) EdgeScrubPreview(state, edge)
@@ -1517,6 +1477,141 @@ fun QualitySheet(state: PlayerState, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * Portrait's gear (#93, controls on the video): fullscreen's card as a sheet, since the upright video is too short to
+ * hang it from the gear. Each row says what it's set to and opens that picker's own sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerSettingsSheet(state: PlayerState, onDismiss: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surfaceContainerLow,
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+            Text(
+                stringResource(R.string.video_settings),
+                fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp,
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+            )
+            val quality = (state.decodedHeight?.let { "${it}p" } ?: state.details?.quality).orEmpty()
+            if (state.details != null) SettingsSheetRow(
+                Icons.Rounded.Tune, stringResource(R.string.video_quality),
+                when {
+                    state.current?.id?.let { Downloads.isReady(it) } == true -> listOf(stringResource(R.string.dl_offline), quality).filter { it.isNotBlank() }.joinDots()
+                    QualityPreference.height == null -> listOf(stringResource(R.string.video_quality_auto), quality).filter { it.isNotBlank() }.joinDots()
+                    else -> quality
+                },
+            ) { state.sheet = PlayerSheet.Quality }
+            SettingsSheetRow(
+                Icons.Rounded.Speed, stringResource(R.string.video_playback_speed),
+                if (PlaybackSpeed.isNormal(state.speed)) stringResource(R.string.video_speed_normal) else PlaybackSpeed.label(state.speed) + "×",
+            ) { state.sheet = PlayerSheet.Speed }
+            if (state.captions.tracks.isNotEmpty()) SettingsSheetRow(
+                Icons.Rounded.ClosedCaption, stringResource(R.string.video_captions),
+                if (state.captions.on) state.captions.choice?.label.orEmpty() else stringResource(R.string.video_captions_off),
+            ) { state.sheet = PlayerSheet.Captions }
+            if (state.audioTracks.size > 1) SettingsSheetRow(
+                Icons.Rounded.RecordVoiceOver, stringResource(R.string.video_audio_track),
+                state.activeAudioTrack?.title(state.audioTracks).orEmpty(),
+            ) { state.sheet = PlayerSheet.Audio }
+            if (state.details?.chapters.orEmpty().isNotEmpty()) SettingsSheetRow(
+                Icons.AutoMirrored.Rounded.List, stringResource(R.string.bar_chapters),
+                state.chapterAt(state.positionMs).orEmpty(),
+            ) { state.sheet = PlayerSheet.Chapters }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsSheetRow(icon: ImageVector, title: String, value: String, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .pressable(pressedScale = 0.97f, onClick = onClick)
+            .clip(RoundedCornerShape(18.dp))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = c.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value, color = c.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Right, modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.Rounded.ChevronRight, null, tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    }
+}
+
+/**
+ * The chapter list as a sheet (#46), for the controls on the video in portrait: a storyboard frame per chapter, its title
+ * whole and its start; the one playing filled. A tap seeks there and closes it, unless chapters stay open (Settings › Playback).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChaptersSheet(state: PlayerState, onDismiss: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val details = state.details ?: return
+    val chapters = details.chapters
+    val sheets = rememberStoryboardSheets(state)
+    val current = state.currentChapterIndex()
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surfaceContainerLow,
+    ) {
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Text(stringResource(R.string.bar_chapters), fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.bar_chapter_position, current + 1, chapters.size), color = c.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        LazyColumn(
+            state = list,
+            modifier = Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            itemsIndexed(chapters) { index, chapter ->
+                val selected = index == current
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .pressable(pressedScale = 0.97f) {
+                            state.seekTo(chapter.startMs)
+                            if (!ChaptersStayOpen.on) onDismiss()
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) c.primary else c.primary.copy(alpha = 0f))
+                        .padding(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StoryboardThumb(
+                        sheets, details.storyboards, chapter.startMs, state.durationMs,
+                        Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(12.dp)).background(c.surfaceContainerHigh),
+                    )
+                    Column(Modifier.weight(1f).padding(start = 12.dp, end = 6.dp)) {
+                        Text(
+                            chapter.title.ifBlank { stringResource(R.string.bar_chapter_untitled, index + 1) },
+                            color = if (selected) c.onPrimary else c.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            formatDuration(chapter.startMs), color = if (selected) c.onPrimary.copy(alpha = 0.8f) else c.onSurfaceVariant,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Audio track picker sheet, for portrait "on the video" controls and Tabletop mode. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1552,7 +1647,7 @@ fun AudioSheet(state: PlayerState, onDismiss: () -> Unit) {
 }
 
 /** Which of fullscreen's overlay cards is open. */
-private enum class DropKind { Settings, Quality, Speed, Audio, Captions }
+private enum class DropKind { Settings, Quality, Speed, Audio, Captions, Chapters }
 
 /**
  * Fullscreen's one card (0.6.0; Neon's spec): Quality, Speed, Captions and Audio track with what each is set to; a row
@@ -1562,14 +1657,15 @@ private enum class DropKind { Settings, Quality, Speed, Audio, Captions }
  * never moves under the gear.
  */
 @Composable
-private fun BoxScope.SettingsDrop(state: PlayerState, open: Boolean, anchor: Rect, boxHeight: Float, onClose: () -> Unit) {
+private fun BoxScope.SettingsDrop(state: PlayerState, open: Boolean, anchor: Rect, boxHeight: Float, startPage: DropKind?, onClose: () -> Unit) {
     val shown = dropShown(open)
     if (shown <= 0f || anchor == Rect.Zero) return
     val currentClose by androidx.compose.runtime.rememberUpdatedState(onClose)
-    var page by remember { mutableStateOf<DropKind?>(null) }
+    var page by remember { mutableStateOf(startPage) }
+    LaunchedEffect(startPage) { page = startPage }
     BackHandler(enabled = open && page != null) { page = null }
     val reduced = rememberReducedMotion()
-    val width = if (state.audioTracks.size > 1) AudioDropWidth else HubWidth
+    val width = if (state.audioTracks.size > 1 || state.details?.chapters.orEmpty().isNotEmpty()) AudioDropWidth else HubWidth
     fun picked(scope: CoroutineScope) { scope.launch { delay(420); currentClose() } }
     OverlayDrop(
         open, shown, anchor, boxHeight,
@@ -1579,6 +1675,7 @@ private fun BoxScope.SettingsDrop(state: PlayerState, open: Boolean, anchor: Rec
                 DropKind.Speed -> R.string.video_drop_speed
                 DropKind.Captions -> R.string.video_drop_captions
                 DropKind.Audio -> R.string.video_drop_audio
+                DropKind.Chapters -> R.string.bar_chapters
                 else -> R.string.video_settings
             },
         ).let { if (page == null) it.uppercase(AppLanguage.locale) else it },
@@ -1605,6 +1702,8 @@ private fun BoxScope.SettingsDrop(state: PlayerState, open: Boolean, anchor: Rec
                     DropKind.Speed -> SpeedRows(state, open) { picked(scope) }
                     DropKind.Captions -> CaptionRows(state, open) { picked(scope) }
                     DropKind.Audio -> AudioRows(state, open) { picked(scope) }
+                    // Picking a chapter keeps the card open when chapters stay open (Settings › Playback, #46).
+                    DropKind.Chapters -> ChapterRows(state, open) { if (!ChaptersStayOpen.on) picked(scope) }
                     DropKind.Settings -> Unit
                 }
             }
@@ -1616,6 +1715,7 @@ private fun BoxScope.SettingsDrop(state: PlayerState, open: Boolean, anchor: Rec
 private fun openRow(state: PlayerState, page: DropKind?): Int = when (page) {
     DropKind.Quality -> (listOf<Int?>(null) + state.details?.qualities.orEmpty()).indexOf(QualityPreference.height)
     DropKind.Audio -> state.audioTracks.indexOfFirst { it.id == state.activeAudioTrack?.id }
+    DropKind.Chapters -> state.currentChapterIndex()
     else -> 0
 }
 
@@ -1642,6 +1742,29 @@ private fun HubRows(state: PlayerState, onOpen: (DropKind) -> Unit) {
         Icons.Rounded.RecordVoiceOver, stringResource(R.string.video_audio_track),
         state.activeAudioTrack?.title(state.audioTracks).orEmpty(),
     ) { onOpen(DropKind.Audio) }
+    if (state.details?.chapters.orEmpty().isNotEmpty()) HubRow(
+        Icons.AutoMirrored.Rounded.List, stringResource(R.string.bar_chapters),
+        state.chapterAt(state.positionMs).orEmpty(),
+    ) { onOpen(DropKind.Chapters) }
+}
+
+/** Every chapter with its start time; the one playing is checked. A tap seeks there. */
+@Composable
+private fun ChapterRows(state: PlayerState, open: Boolean, onPicked: () -> Unit) {
+    val chapters = state.details?.chapters.orEmpty()
+    val current = state.currentChapterIndex()
+    chapters.forEachIndexed { index, chapter ->
+        DropRow(
+            title = chapter.title.ifBlank { stringResource(R.string.bar_chapter_untitled, index + 1) },
+            tag = formatDuration(chapter.startMs),
+            selected = index == current,
+            tagFirst = true,
+        ) {
+            if (!open) return@DropRow
+            state.seekTo(chapter.startMs)
+            onPicked()
+        }
+    }
 }
 
 /** A row of the card: its icon, what it is, what it's set to, a chevron. */
@@ -1869,7 +1992,7 @@ private fun BoxScope.OverlayDrop(
 }
 
 @Composable
-private fun DropRow(title: String, tag: String?, selected: Boolean, onClick: () -> Unit) {
+private fun DropRow(title: String, tag: String?, selected: Boolean, tagFirst: Boolean = false, onClick: () -> Unit) {
     val reduced = rememberReducedMotion()
     val check by animateFloatAsState(
         if (selected) 1f else 0f,
@@ -1888,6 +2011,16 @@ private fun DropRow(title: String, tag: String?, selected: Boolean, onClick: () 
             .padding(start = 12.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (tagFirst) {
+            // The time first, then the title takes the rest (a chapter's title is the long part).
+            Text(tag.orEmpty(), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(6.dp))
+        } else {
         Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.width(8.dp))
         Text(
@@ -1896,6 +2029,7 @@ private fun DropRow(title: String, tag: String?, selected: Boolean, onClick: () 
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        }
         Icon(
             Icons.Rounded.Check, if (selected) stringResource(R.string.video_selected) else null, tint = Color.White,
             modifier = Modifier.size(18.dp).graphicsLayer {

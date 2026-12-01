@@ -94,4 +94,9 @@
     <string name="video_level_brightness_min">Brillo mínimo</string>
     <string name="video_level_brightness_max">Brillo al 100 por ciento, máximo</string>
     <string name="video_level_brightness_auto">Brillo automático</string>
+    <string name="video_autoplay_on">Reproducción automática: sí</string>
+    <string name="video_autoplay_off">Reproducción automática: no</string>
+    <string name="video_autoplay_label">Reproducción automática:</string>
+    <string name="video_autoplay_state_on">sí</string>
+    <string name="video_autoplay_state_off">no</string>
 </resources>

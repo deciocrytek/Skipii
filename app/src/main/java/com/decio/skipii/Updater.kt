@@ -193,12 +193,14 @@ object AppUpdate {
     fun install(context: Context) {
         val release = available ?: return
         if (phase == Phase.Downloading || phase == Phase.Installing) return
-        if (!app.packageManager.canRequestPackageInstalls()) {
+        if (!canInstallApps()) {
             awaitingPermission = true
-            context.startActivity(
+            val page = if (Build.VERSION.SDK_INT >= 26) {
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            } else {
+                Intent(Settings.ACTION_SECURITY_SETTINGS) // Android 7: "Unknown sources" lives there
+            }
+            context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         phase = Phase.Downloading
@@ -217,8 +219,17 @@ object AppUpdate {
     fun onWindowResumed(context: Context) {
         if (!awaitingPermission) return
         awaitingPermission = false
-        if (app.packageManager.canRequestPackageInstalls()) install(context)
+        if (canInstallApps()) install(context)
     }
+
+    /** Android 8+: Skipii's own "Install unknown apps" switch. Android 7: the phone-wide "Unknown sources". */
+    private fun canInstallApps(): Boolean =
+        if (Build.VERSION.SDK_INT >= 26) {
+            app.packageManager.canRequestPackageInstalls()
+        } else {
+            @Suppress("DEPRECATION")
+            Settings.Secure.getInt(app.contentResolver, Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1
+        }
 
     /** PackageInstaller's answer to [commit] (via [UpdateReceiver]). */
     internal fun onInstallResult(context: Context, intent: Intent) {
@@ -256,7 +267,9 @@ object AppUpdate {
         // A silent update closed the app with no word; Android's own dialog already offered Open.
         if (prompted || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, str(R.string.app_update_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, str(R.string.app_update_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        }
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)

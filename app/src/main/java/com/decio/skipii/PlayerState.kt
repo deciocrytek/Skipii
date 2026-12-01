@@ -260,12 +260,28 @@ class PlayerState(private val scope: CoroutineScope) {
     var upNextCancelledFor by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * Autoplay (#92, the words beside More videos): with nothing queued, the first of More videos plays when this one
+     * ends — one not watched yet when there is one, never a live, scheduled or short one.
+     */
+    val autoplayNext: VideoItem?
+        get() {
+            if (!Autoplay.on || queue.isNotEmpty() || isLive) return null
+            val id = current?.id ?: return null
+            val d = details?.takeIf { it.item.id == id } ?: return null
+            val playable = d.related.filter { it.id != id && !it.live && !it.upcoming && (it.durationSec == 0L || it.durationSec > 60L) }
+            return playable.firstOrNull { !WatchedStore.watched(it.id) } ?: playable.firstOrNull()
+        }
+
+    /** What plays after this one: the queue's first, else autoplay's pick. */
+    val upNext: VideoItem? get() = queue.firstOrNull() ?: autoplayNext
+
     val upNextCountdown: UpNextCountdown?
         get() = upNextCountdown(
             positionMs = positionMs,
             durationMs = durationMs,
             // A live stream has no end to count down to (its window's end is the live edge).
-            hasNext = queue.isNotEmpty() && !isLive,
+            hasNext = upNext != null && !isLive,
             isPlaying = isPlaying,
             cancelled = upNextCancelledFor != null && upNextCancelledFor == current?.id,
         )
@@ -554,10 +570,23 @@ class PlayerState(private val scope: CoroutineScope) {
         continueIfEnded(player)
     }
 
-    /** The bar's Next: the queue's first video (the bar only offers it while the queue has one). */
+    /** The bar's Next and Up next's play-now: the queue's first video, else autoplay's pick. */
     fun playNextUp() {
-        if (queue.isNotEmpty()) playFromQueue(0)
+        if (queue.isNotEmpty()) playFromQueue(0) else autoplayNext?.let { open(it, expand = false) }
     }
+
+    /** The video ended with nothing queued: autoplay's pick, unless its countdown was cancelled. */
+    private fun autoplayAtEnd(player: Player) {
+        if (player.playbackState != Player.STATE_ENDED || player.currentMediaItemIndex + 1 < player.mediaItemCount) return
+        if (upNextCancelledFor != null && upNextCancelledFor == current?.id) return
+        val next = autoplayNext ?: return
+        AppLog.i(TAG, "autoplay: ${current?.id} ended, playing ${next.id}")
+        open(next, expand = false)
+    }
+
+    /** Index of the chapter playing now (0 with none). */
+    fun currentChapterIndex(): Int =
+        details?.chapters.orEmpty().indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
 
     /** The chapter playing at [ms], or null when the video has none. */
     fun chapterAt(ms: Long): String? =
@@ -587,6 +616,26 @@ class PlayerState(private val scope: CoroutineScope) {
     fun removeFromQueue(index: Int) {
         val player = controller ?: return
         player.removeMediaItem(player.currentMediaItemIndex + 1 + index)
+    }
+
+    /** The long-press menu on a video already queued (#49): up to next, with the same note as Play next. */
+    fun moveToNext(index: Int) {
+        moveInQueue(index, 0)
+        actionMessage = str(R.string.player_playing_next)
+    }
+
+    /** The long-press menu's Remove from queue, with Undo putting it back in the same place. */
+    fun removeQueued(index: Int) {
+        val item = queue.getOrNull(index) ?: return
+        removeFromQueue(index)
+        val message = str(R.string.player_removed_from_queue)
+        actionMessage = message
+        actionUndo = message to {
+            controller?.let { p ->
+                known[item.id] = item
+                p.addMediaItem((p.currentMediaItemIndex + 1 + index).coerceAtMost(p.mediaItemCount), mediaItemFor(item))
+            }
+        }
     }
 
     fun clearQueue() {
@@ -1195,6 +1244,7 @@ class PlayerState(private val scope: CoroutineScope) {
         override fun onEvents(player: Player, events: Player.Events) {
             syncFromPlayer()
             if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) rebuildQueue()
+            if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && !engineOnOther(player)) autoplayAtEnd(player)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -1318,7 +1368,7 @@ fun rememberPlayerState(): PlayerState {
     return state
 }
 
-enum class PlayerSheet { Quality, Speed, Audio, Comments, Queue, Captions, Transcript, Chat }
+enum class PlayerSheet { Quality, Speed, Audio, Comments, Queue, Captions, Transcript, Chat, Settings, Chapters }
 
 /** Comments, the transcript and the live chat open as a panel inside the player (PlayerScreen), not a sheet. */
 val PlayerSheet?.isPanel: Boolean get() = this == PlayerSheet.Comments || this == PlayerSheet.Transcript || this == PlayerSheet.Chat

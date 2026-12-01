@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -61,6 +62,7 @@ object NewVideos {
     private const val EXTRA_CHANNEL_ID = "com.skipii.video.channel_id"
     private const val EXTRA_AVATAR = "com.skipii.video.avatar"
     private const val EXTRA_PERSON = "com.skipii.video.person"
+    internal const val EXTRA_PERSON_ID = EXTRA_PERSON
 
     /** A video a notification asked to play; the shell opens it and clears this. */
     var opening by mutableStateOf<VideoItem?>(null)
@@ -77,6 +79,7 @@ object NewVideos {
     /** Notifications allowed for the app and not blocked for "New videos". */
     fun canNotify(context: Context): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (android.os.Build.VERSION.SDK_INT < 26) return true // no channels on Android 7
         val channel = ensureChannel(context) ?: return true
         return channel.importance != NotificationManager.IMPORTANCE_NONE
     }
@@ -84,14 +87,13 @@ object NewVideos {
     /** Android's page for what [canNotify] found off: the app's notifications, or just "New videos". */
     fun openSettings(context: Context) {
         val appOff = !NotificationManagerCompat.from(context).areNotificationsEnabled()
-        val intent = Intent(if (appOff) Settings.ACTION_APP_NOTIFICATION_SETTINGS else Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            .apply { if (!appOff) putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL) }
+        val intent = notificationSettingsIntent(context, if (appOff) null else CHANNEL)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }.onFailure { AppLog.w(TAG, "new videos: no notification settings page (${it.message})") }
     }
 
     private fun ensureChannel(context: Context): NotificationChannel? {
+        if (android.os.Build.VERSION.SDK_INT < 26) return null // no channels on Android 7
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null
         // Created again every time: that only renames an existing channel (to the app's current language),
         // the importance the person chose stays.
@@ -264,6 +266,14 @@ object NewVideos {
             .apply { if (person != null) putExtra(EXTRA_PERSON, person.id) }
         // Two people with the same channel belled each get theirs.
         val tag = (person?.id.orEmpty() + entry.id).hashCode()
+        // Watch later (#90): into the Watch later of whoever the bell belongs to, signed in.
+        val owner = person?.id ?: People.activeId
+        val watchLater = if (Account.jarOf(context, owner).authorization() == null) null else PendingIntent.getBroadcast(
+            context, tag,
+            Intent(context, WatchLaterReceiver::class.java)
+                .putExtra(EXTRA_ID, entry.id).putExtra(EXTRA_PERSON, owner).putExtra(WatchLaterReceiver.EXTRA_TAG, tag),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_skipii)
             .setContentTitle(channelName)
@@ -279,6 +289,7 @@ object NewVideos {
             }
             .setGroup(WORK)
             .setAutoCancel(true)
+            .apply { if (watchLater != null) addAction(R.drawable.ic_stat_skipii, str(R.string.ui_watch_later), watchLater) }
             .setContentIntent(
                 PendingIntent.getActivity(context, tag, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
             )
@@ -321,5 +332,39 @@ class NewVideoWorker(context: Context, params: WorkerParameters) : CoroutineWork
         runCatching { Bells.syncIfDue() }.onFailure { AppLog.w("Skipii", "bells: sync failed (${it.message})") }
         withContext(Dispatchers.IO) { NewVideos.check(applicationContext) }
         return Result.success()
+    }
+}
+
+/**
+ * A new-video notification's Watch later button (#90): saves the video to the Watch later of the person whose bell it
+ * was (their own session, even when someone else is using Skipii), then clears the notification. A failure says so and
+ * leaves the notification, so it can be tried again or opened.
+ */
+class WatchLaterReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getStringExtra(NewVideos.EXTRA_ID) ?: return
+        val person = intent.getStringExtra(NewVideos.EXTRA_PERSON_ID) ?: People.activeId
+        val tag = intent.getIntExtra(EXTRA_TAG, 0)
+        val pending = goAsync()
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            val result = runCatching { InnerTube.setInPlaylist("WL", id, add = true, jar = Account.jarOf(context, person)) }
+            withContext(Dispatchers.Main) {
+                result
+                    .onSuccess {
+                        AppLog.i("Skipii", "new videos: $id saved to Watch later")
+                        NotificationManagerCompat.from(context).cancel(tag)
+                        android.widget.Toast.makeText(context, str(R.string.player_saved_watch_later), android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure {
+                        AppLog.w("Skipii", "new videos: couldn't save $id to Watch later", it)
+                        android.widget.Toast.makeText(context, str(R.string.player_watch_later_failed), android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_TAG = "com.skipii.video.tag"
     }
 }

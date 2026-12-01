@@ -244,16 +244,19 @@ fun SystemBarsHidden(hidden: Boolean) {
 class PipController(private val activity: ComponentActivity) {
     var active by mutableStateOf(activity.isInPictureInPictureMode)
         private set
-    val supported = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    // Android 7 has picture-in-picture on TVs only, without the window shapes Skipii asks for: off there.
+    val supported = Build.VERSION.SDK_INT >= 26 &&
+        activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     /** The video's bounds in the window, so the floating window grows out of it. */
     var videoBounds: Rect? = null
 
     /** False when the system refused (PiP switched off for the app in Settings). */
     fun enter(videoAspect: Float): Boolean {
-        if (!supported) return false
+        if (!supported || Build.VERSION.SDK_INT < 26) return false
         return activity.enterPictureInPictureMode(params(videoAspect).build())
     }
 
+    @androidx.annotation.RequiresApi(26)
     private fun params(videoAspect: Float): PictureInPictureParams.Builder {
         // Android accepts 1:2.39 to 2.39:1; anything outside it would throw.
         val ratio = videoAspect.coerceIn(0.42f, 2.38f)

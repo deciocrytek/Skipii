@@ -13,10 +13,10 @@ android {
 
     defaultConfig {
         applicationId = "com.skipii"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 36
-        versionCode = 153
-        versionName = "0.6.14"
+        versionCode = 158
+        versionName = "0.6.19"
     }
 
     buildTypes {

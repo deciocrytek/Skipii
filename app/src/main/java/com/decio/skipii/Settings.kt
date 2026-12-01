@@ -2054,10 +2054,7 @@ private fun NotificationsPage(player: PlayerState) {
             "system", shape, Icons.Rounded.Notifications,
             stringResource(R.string.settings_system_notifications), stringResource(R.string.settings_system_notifications_line),
         ) {
-            context.openOrSay(
-                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
-            ) { player.actionMessage = it }
+            context.openOrSay(notificationSettingsIntent(context)) { player.actionMessage = it }
         }
     }
 }

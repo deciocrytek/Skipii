@@ -28,6 +28,7 @@
     <!-- ── Short notes shown at the bottom of the player after an action (PlayerState.kt) ── -->
     <string name="player_playing_next">Verrà riprodotto subito dopo</string>
     <string name="player_added_to_queue">Aggiunto alla coda</string>
+    <string name="player_removed_from_queue">Rimosso dalla coda</string>
     <string name="player_like_failed">Impossibile aggiornare il tuo Mi piace.</string>
     <string name="player_subscribe_failed">Impossibile aggiornare la tua iscrizione.</string>
     <!-- "Watch later" is YouTube's own playlist name. -->
