@@ -10,6 +10,8 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.19
+
 ### New
 - **Android 7.** Skipii now installs on Android 7 phones, not just Android 8 and newer (asked for by peteramir, GitHub #107). A few things need a newer Android and are left out there: picture-in-picture, the live activity and some vibrations. Signing in with Google may not work on Android 7, because its built-in web browser stopped getting updates in 2023; everything else works signed out.
 - **Autoplay.** Tap **Autoplay off** beside **More videos** under the player to turn it on (the on / off word slides into place, and Skipii remembers your choice): when a video ends and nothing is queued, the first of More videos plays next (one you haven't watched yet when there is one). The usual **Up next** countdown shows first, with **Cancel** to stop at the end instead (#92).
