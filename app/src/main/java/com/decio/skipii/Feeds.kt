@@ -154,6 +154,7 @@ class FeedState(
             if (!isActive) return@launch // a newer load (another chip) took over
             result
                 .onSuccess {
+                    ResumeStore.seedFromYouTube(it.videos)
                     videos = it.videos; next = it.next; generation++
                     landedAt = android.os.SystemClock.elapsedRealtime()
                     if (pick == null) {
@@ -182,6 +183,7 @@ class FeedState(
                 .onSuccess { page ->
                     val seen = videos.mapTo(HashSet()) { it.id }
                     val added = page.videos.filter { seen.add(it.id) }
+                    ResumeStore.seedFromYouTube(added)
                     videos = videos + added
                     if (freshOnRefresh && pick == null) added.forEach { v -> shown += v.id }
                     next = page.next
@@ -216,7 +218,9 @@ class FeedState(
                     if (!isActive) return@launch
                     val page = result.getOrElse { error = friendly(it); break }
                     val seen = videos.mapTo(HashSet()) { it.id }
-                    videos = videos + page.videos.filter { seen.add(it.id) }
+                    val added = page.videos.filter { seen.add(it.id) }
+                    ResumeStore.seedFromYouTube(added)
+                    videos = videos + added
                     next = page.next
                 }
                 loading = false
@@ -309,6 +313,9 @@ class LibraryData(scope: CoroutineScope, context: Context) {
     suspend fun warmUp() {
         withTimeoutOrNull(WARM_UP_WAIT_MS) { snapshotFlow { home.waiting || home.loading }.first { !it } }
         if (!Account.signedIn) return
+        // Keep clientVersion, visitorData, and account region (GL) current without delaying Home's first load.
+        val jar = Account.jar
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { jar.refreshClientConfigIfDue() }
         subscriptions.ensureLoaded()
         ensureChannels()
     }

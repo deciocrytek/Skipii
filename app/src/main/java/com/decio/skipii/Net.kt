@@ -16,8 +16,8 @@ object Net {
 
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             // Idle connections to the video servers stay warm between videos.
             .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
             .build()
@@ -37,6 +37,20 @@ object Net {
     /** Extractor requests under way, so a network switch can drop them ([networkChanged]). */
     internal val extractorCalls: MutableSet<okhttp3.Call> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Whether the phone's active default network is Wi-Fi (shapes the bot-check hint: airplane mode doesn't change a router's IP). */
+    @Volatile var onWifi = false
+
+    /** Runs [request] on [extractorClient] while tracking it in [extractorCalls] so a network change cancels it immediately. */
+    internal inline fun <T> executeExtractor(request: okhttp3.Request, read: (okhttp3.Response) -> T): T {
+        val call = extractorClient.newCall(request)
+        extractorCalls += call
+        return try {
+            call.execute().use(read)
+        } finally {
+            extractorCalls -= call
+        }
+    }
+
     /**
      * Counts connections coming up after none, or a switch to another network. The player tries again on each when
      * the open video failed for want of a connection or on YouTube's bot check (its advice is airplane mode on and
@@ -55,6 +69,7 @@ object Net {
         if (!first) {
             client.connectionPool.evictAll()
             extractorCalls.forEach { it.cancel() }
+            PlayerFallback.clearVisitors()
         }
         if (up) networkUps.value++
     }
@@ -114,6 +129,10 @@ object Net {
 class NewPipeDownloader private constructor(private val client: OkHttpClient) : Downloader() {
 
     override fun execute(request: Request): Response {
+        // NewPipe 0.26.5 mints 3 /visitor_id tokens per video; reuse healthy per-client tokens (cleared on bot check / network change).
+        PlayerFallback.cachedVisitorResponse(request.url(), request.dataToSend())?.let { cached ->
+            return Response(200, "OK", emptyMap(), cached, request.url())
+        }
         val body = request.dataToSend()?.toRequestBody()
         val builder = okhttp3.Request.Builder()
             .method(request.httpMethod(), body)
@@ -142,6 +161,9 @@ class NewPipeDownloader private constructor(private val client: OkHttpClient) : 
             throw e
         } finally {
             Net.extractorCalls -= call
+        }
+        if (code in 200..299 && PlayerFallback.isVisitorId(request.url())) {
+            PlayerFallback.rememberVisitorResponse(request.url(), request.dataToSend(), text)
         }
         return Response(
             code,

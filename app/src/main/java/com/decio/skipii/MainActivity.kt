@@ -2,8 +2,10 @@ package com.decio.skipii
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
@@ -398,23 +400,57 @@ fun SkipiiApp() {
     // Off screen (app in background, screen locked): audio only.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
+        // Screen turned off while the window (including a PiP window) is still STARTED: pause right away
+        // when background play is off, even on ROMs that delay or skip ON_STOP for PiP on lock (#114).
+        var screenOffRegistered = false
+        val screenOff = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF && BackgroundPlay.shouldPauseOffScreen()) {
+                    player.pause()
+                }
+            }
+        }
+        fun unregisterScreenOff() {
+            if (!screenOffRegistered) return
+            runCatching { host.unregisterReceiver(screenOff) }
+            screenOffRegistered = false
+        }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 // Not for a window being rebuilt (fold / unfold): the video track would go off and back on.
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> if (!host.isChangingConfigurations) {
-                    // Background play off (#68): leaving pauses, unless audio only asks for sound off screen.
-                    // (Picture-in-picture is still on screen and never stops the window.)
-                    if (!BackgroundPlay.on && !AudioOnly.enabled && !host.isInPictureInPictureMode) player.pause()
-                    player.setBackground(true); shorts.setForeground(false); LiveControls.setOnScreen(false)
-                    // The widgets take over from the app: fresh at once, then their 15 s refresh.
-                    WidgetUpdater.appOnScreen = false; WidgetUpdater.update(host)
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    unregisterScreenOff()
+                    if (!host.isChangingConfigurations) {
+                        // Background play off (#68, #114): leaving the screen pauses, unless audio only asks
+                        // for sound off screen. While PiP is visible the activity stays STARTED (ON_STOP never
+                        // fires); if ON_STOP fires while in PiP, the screen was locked or PiP was dismissed,
+                        // so playback must pause too.
+                        if (BackgroundPlay.shouldPauseOffScreen()) player.pause()
+                        player.setBackground(true); shorts.setForeground(false); LiveControls.setOnScreen(false)
+                        // The widgets take over from the app: fresh at once, then their 15 s refresh.
+                        WidgetUpdater.appOnScreen = false; WidgetUpdater.update(host)
+                    }
                 }
-                androidx.lifecycle.Lifecycle.Event.ON_START -> { player.setBackground(false); shorts.setForeground(true); LiveControls.setOnScreen(true); WidgetUpdater.appOnScreen = true }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (!screenOffRegistered) {
+                        ContextCompat.registerReceiver(
+                            host,
+                            screenOff,
+                            IntentFilter(Intent.ACTION_SCREEN_OFF),
+                            ContextCompat.RECEIVER_NOT_EXPORTED,
+                        )
+                        screenOffRegistered = true
+                    }
+                    player.setBackground(false); shorts.setForeground(true); LiveControls.setOnScreen(true); WidgetUpdater.appOnScreen = true
+                }
                 else -> Unit
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            unregisterScreenOff()
+        }
     }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -454,7 +490,7 @@ fun SkipiiApp() {
     orientation.Bind(playerOpen && !AudioOnly.enabled && !player.audioOnlyDownload, landscape)
     val pip = remember(activity) { PipController(activity) }
     // Closing the picture-in-picture window pauses (expanding it just comes back).
-    pip.Bind(onClosed = { player.controller?.pause() })
+    pip.Bind(onClosed = { player.pause() })
     // Leaving the app mid-video floats it (Settings › Playback, off unless turned on; #42).
     pip.AutoEnter(AutoPip.on && player.isPlaying && player.current != null && !AudioOnly.enabled && !player.audioOnlyDownload, player.videoAspect)
     // The PiP window can be any shape: hold whatever was showing when it opened.
@@ -554,7 +590,7 @@ fun SkipiiApp() {
     BackHandler(enabled = !player.expanded && openPlaylist != null) { openPlaylist = null }
     BackHandler(enabled = signingIn) { signingIn = false }
     BackHandler(enabled = !player.expanded && openChannel != null && !(playlistOverChannel && openPlaylist != null)) { openChannel = null }
-    BackHandler(enabled = tab == Tab.Shorts && shorts.commentsOpen) { shorts.commentsOpen = false }
+    BackHandler(enabled = tab == Tab.Shorts && shorts.activePanel != null) { shorts.activePanel = null }
     // Registered last so it wins: in fullscreen, Back returns to the portrait player first.
     BackHandler(enabled = showFullscreen) { orientation.exitFullscreen() }
 
@@ -626,6 +662,10 @@ fun SkipiiApp() {
             selected == tab && openPlaylist != null -> openPlaylist = null
             selected == tab && openHistory -> openHistory = false
             selected == tab && openDownloads -> openDownloads = false
+            selected == tab && selected == Tab.Search -> {
+                scrollToTop[selected] = (scrollToTop[selected] ?: 0) + 1
+                search.focusField++
+            }
             selected == tab -> scrollToTop[selected] = (scrollToTop[selected] ?: 0) + 1
             else -> {
                 if (selected == Tab.Shorts) shortsFrom = tab
@@ -636,7 +676,7 @@ fun SkipiiApp() {
 
     // A channel opened from Shorts sits over the short, which waits paused.
     SideEffect { shorts.cover(tab == Tab.Shorts && openChannel != null) }
-    BackHandler(enabled = tab == Tab.Shorts && shorts.channelMenu) { shorts.channelMenu = false }
+    BackHandler(enabled = tab == Tab.Shorts && shorts.activeMenu != null) { shorts.activeMenu = null }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(c.surface)) {
         // The open player's shape on this window (PlayerUi.kt): the phone page, or on a wide window
@@ -758,6 +798,17 @@ fun SkipiiApp() {
                 )
                 Tab.Shorts -> ShortsScreen(
                     shorts, { shortsMorph.value }, overlayBottom = stackBottom + GlassHeight + 16.dp,
+                    onChannel = ::showChannel,
+                    onOpenVideo = { v, startAt ->
+                        if (tab == Tab.Shorts) tab = shortsFrom
+                        player.open(v, startAtMs = startAt)
+                    },
+                    onSearch = { q ->
+                        player.expanded = false
+                        settingsOpen = false
+                        search.submit(q)
+                        openPlaylist = null; openHistory = false; openDownloads = false; openChannel = null; tab = Tab.Search
+                    },
                     shortFocus = shortFocus, barFocus = if (tv) shortsBarFocus else null,
                 )
                 Tab.Search -> SearchScreen(
@@ -999,7 +1050,7 @@ fun SkipiiApp() {
         Box(Modifier.align(Alignment.BottomStart).padding(start = shortsSide?.first ?: 0.dp).width(shortsSide?.second ?: maxWidth).fillMaxHeight()) {
             if (shortsShown) {
                 val shortsAside by animateFloatAsState(
-                    if (shorts.commentsOpen || openChannel != null) 1f else 0f,
+                    if (shorts.activePanel != null || openChannel != null) 1f else 0f,
                     if (reduced) snap() else tween(280, easing = Motion.Emphasized), label = "shortsAside",
                 )
                 ShortsBar(
@@ -1022,6 +1073,7 @@ fun SkipiiApp() {
             }
 
             if (shortsShown) ShortsChannelMenu(shorts, bottom = stackBottom + GlassHeight + 10.dp, onChannel = ::showChannel)
+            if (shortsShown) ShortsOptionsMenu(shorts, bottom = stackBottom + GlassHeight + 10.dp)
         }
 
         if (showFullscreen) FullscreenPlayer(player, onExit = { orientation.exitFullscreen() })
@@ -1046,14 +1098,14 @@ fun SkipiiApp() {
                 onSignIn = signIn,
                 startPage = settingsStart,
                 onOpenDownloads = { showDownloads() },
-                onSignedOut = { lib.reset(); player.refreshAccountState() },
+                onSignedOut = { lib.reset(); shorts.resetForAccount("signed out"); player.refreshAccountState() },
                 // Wide: the categories on the left, the open one on the right (list-detail).
                 wide = wide,
             ) }
         }
         if (signingIn) Box(Modifier.tvPage()) {
             SignInScreen(
-                onDone = { signingIn = false; lib.reset(); player.refreshAccountState() },
+                onDone = { signingIn = false; lib.reset(); shorts.resetForAccount("signed in"); player.refreshAccountState() },
                 onCancel = { signingIn = false },
             )
         }
@@ -1073,6 +1125,11 @@ fun SkipiiApp() {
             PlayerSheet.Queue -> QueueSheet(player, onDismiss = { player.sheet = null })
             PlayerSheet.Settings -> PlayerSettingsSheet(player, onDismiss = { player.sheet = null })
             PlayerSheet.Chapters -> ChaptersSheet(player, onDismiss = { player.sheet = null })
+            null -> Unit
+        }
+        if (tab == Tab.Shorts) when (shorts.activeSheet) {
+            ShortsSheet.Quality -> ShortsQualitySheet(shorts, onDismiss = { shorts.activeSheet = null })
+            ShortsSheet.Captions -> ShortsCaptionsSheet(shorts, onDismiss = { shorts.activeSheet = null })
             null -> Unit
         }
         optionsFor?.let { video ->

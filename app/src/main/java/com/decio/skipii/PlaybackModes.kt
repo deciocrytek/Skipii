@@ -164,9 +164,10 @@ object SeekStep {
  * it closes on a tap outside it, ✕ or Back. Off (YouTube's way): the list folds once a chapter is picked.
  */
 /**
- * Background play (GitHub #68, default on): off, leaving the app or turning the screen off pauses the video
- * (MainActivity's ON_STOP) — unless it's in picture-in-picture (still on screen) or audio only is on (the
- * "sound in my pocket" mode, which says it wants to keep playing).
+ * Background play (GitHub #68 / #114, default on): off, leaving the app or turning the screen off pauses
+ * the video (MainActivity's ON_STOP and ACTION_SCREEN_OFF) — unless audio only is on (the "sound in my
+ * pocket" mode, which says it wants to keep playing). While picture-in-picture is visible on screen the
+ * activity stays STARTED and never stops; locking the phone in PiP stops it and pauses too.
  */
 object BackgroundPlay {
     private const val KEY = "background_play"
@@ -184,6 +185,9 @@ object BackgroundPlay {
         on = value
         prefs?.edit()?.putBoolean(KEY, value)?.apply()
     }
+
+    /** True when going off screen (ON_STOP or screen-off) should pause playback. */
+    fun shouldPauseOffScreen(audioOnly: Boolean = AudioOnly.enabled): Boolean = !on && !audioOnly
 }
 
 object ChaptersStayOpen {

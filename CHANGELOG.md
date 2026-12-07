@@ -10,6 +10,21 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+### New
+- **Search history sync.** Signed in, your recent searches sync with your Google account's YouTube search history, and removing or clearing them updates your account too.
+
+### Improved
+- **Re-tapping the Search tab opens search.** Tapping Search again while already on the Search tab focuses the search bar and pops the keyboard.
+- **Pull to refresh on channel pages.** Pulling down on any channel tab refreshes the channel and active tab.
+- **Faster recovery on stalled connections.** Media requests time out and retry sooner, and visitor IDs are cached for 30 minutes.
+
+### Fixed
+- **Fewer YouTube "not a bot" checks on Wi-Fi, and better recovery in Shorts.** Skipii now caches healthy visitor IDs per client, upgrades the fallback client to visionOS 1.04 with fresh visitor IDs on refusal, pauses background Shorts banking during a bot check instead of hammering YouTube, retries the Short on screen, auto-retries when you switch networks, shows a Wi-Fi-appropriate hint, and offers **Try again** and **Open in YouTube** right on the Short.
+- **History resumes where you left off on YouTube.** Videos partially watched on another device now show their progress and resume from YouTube's saved spot.
+- **Plain-text description timestamps seek.** Bare timestamps like `4:21` or `1:02:33` in video descriptions are now tappable seek links even when YouTube didn't wrap them in links.
+- **Mid-playback decoder crashes step down.** Phones/tablets whose video decoder fails after starting now step down to a lower quality automatically, like decoder init failures.
+- **Locking the phone in Picture-in-Picture pauses when Background play is off.** Turning the screen off while a video is in PiP now pauses playback instead of letting audio keep playing with the screen locked (thanks tt429, GitHub #114).
+
 ## 0.6.22
 
 ### Fixed

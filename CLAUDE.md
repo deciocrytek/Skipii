@@ -1453,7 +1453,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   proguard-rules.pro. Check `adb logcat -s Skipii:I | grep "media source"` (should say
   "video itag … + audio itag …", never "combined fallback") and the quality sheet's "Playing …" line. Release is signed with the debug key,
   so it installs over debug builds.
-- **Big code changes → drop release APK in Drive**: after any substantial code change, bump `versionCode` / `versionName`, build `./gradlew assembleRelease`, and copy `app/build/outputs/apk/release/app-release.apk` to `~/Library/CloudStorage/GoogleDrive-decioarruda7c@gmail.com/My Drive/Skipii-<versionName>.apk`.
+- **Always build & drop release APK in Drive (Derek, 2026-12-06)**: after EVERY code change (never ask first), bump `versionCode` / `versionName` in `app/build.gradle.kts`, run `./gradlew testDebugUnitTest assembleRelease`, and copy `app/build/outputs/apk/release/app-release.apk` to `~/Library/CloudStorage/GoogleDrive-decioarruda7c@gmail.com/My Drive/Skipii-<versionName>.apk`.
 - Double taps can't be driven with `adb shell input tap` (each call takes ~0.3 s). Use `adb root` and
   write raw evdev events (24-byte input_event structs: slot/tracking id/x/y scaled to 0..32767, touch
   major, pressure, BTN_TOUCH, SYN) for both taps in ONE file, then `cat` it to /dev/input/event1.

@@ -54,4 +54,14 @@ class DescriptionLinksTest {
         assertEquals(LinkTarget.Video("dQw4w9WgXcQ"), linkTarget(fromVndYouTube("vnd.youtube:dQw4w9WgXcQ")!!, null))
         assertEquals(LinkTarget.Video("dQw4w9WgXcQ"), linkTarget("https://www.youtube.com/embed/dQw4w9WgXcQ", null))
     }
+
+    @Test fun plainDescriptionTimestampsSeek() {
+        val d = Description.fromPlain("0:00 Intro\n4:21 Main part https://example.com/1:23\n1:02:33 Outro\n9:99 invalid", current)
+        assertEquals(4, d.links.size)
+        assertEquals(LinkTarget.Seek(0L), linkTarget(d.links[0].url, current))
+        assertEquals(LinkTarget.Seek(261_000L), linkTarget(d.links[1].url, current))
+        // A timestamp inside a URL must stay part of the URL, not split into a seek link.
+        assertEquals(LinkTarget.Web("https://example.com/1:23"), linkTarget(d.links[2].url, current))
+        assertEquals(LinkTarget.Seek(3_753_000L), linkTarget(d.links[3].url, current))
+    }
 }

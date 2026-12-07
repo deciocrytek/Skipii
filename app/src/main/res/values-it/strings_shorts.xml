@@ -29,4 +29,11 @@
     <!-- Accessibility labels of the channel card's bell button. -->
     <string name="shorts_bell_on">Campanella attiva: ogni nuovo video. Tocca per disattivarla</string>
     <string name="shorts_bell_off">Campanella: ricevi una notifica per ogni nuovo video</string>
+    <!-- More options button, description panel, quality & captions rows on a Short. -->
+    <string name="shorts_more">Altre opzioni</string>
+    <string name="shorts_description">Descrizione</string>
+    <string name="shorts_description_close">Chiudi descrizione</string>
+    <string name="shorts_no_description">Nessuna descrizione</string>
+    <string name="shorts_captions_unavailable">Non disponibili</string>
+    <string name="shorts_quality_auto_best">Migliore fino a 720p</string>
 </resources>

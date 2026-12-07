@@ -97,6 +97,8 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
         private set
     var loading by mutableStateOf(true)
         private set
+    var refreshing by mutableStateOf(false)
+        private set
     var error by mutableStateOf<String?>(null)
         private set
     var subscribed by mutableStateOf<Boolean?>(null)
@@ -162,23 +164,48 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
         loading = true
         error = null
         scope.launch {
-            // Signed out, the page loads alongside NewPipe's details when the address has the id. Signed
-            // in it waits for the channel's name and picture, which go to Bells with its bell.
-            val early = channelIdIn(url)?.takeIf { !Account.signedIn }?.let { id -> async { runCatching { InnerTube.channelHome(id, null, null) } } }
-            runCatching { YouTube.channel(url) }
-                .onSuccess { d ->
-                    val page = early?.await() ?: runCatching { InnerTube.channelHome(d.id, d.name, d.avatar) }
-                    page.exceptionOrNull()?.let { if (it is CancellationException) throw it; AppLog.w("Skipii", "channel: couldn't read ${d.id}'s page; uploads only", it) }
-                    // Profile and tabs land together, so the page never shifts as the tabs arrive.
-                    details = d
-                    home = page.getOrNull()?.let { h ->
-                        h.copy(featured = h.featured?.let(::fill), shelves = h.shelves.map { s -> s.copy(videos = s.videos.map(::fill)) })
-                    }
-                    subscribed = home?.subscribed
-                }
-                .onFailure { if (it is CancellationException) throw it; error = YouTube.friendlyError(it) }
+            fetchChannel(isRefresh = false)
             loading = false
         }
+    }
+
+    /** Pull-to-refresh: reloads profile/home and refreshes the active tab without blanking existing content. */
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        when (current) {
+            ChannelTab.Videos -> videos.refresh()
+            ChannelTab.Shorts -> shorts.refresh()
+            ChannelTab.Playlists -> loadPlaylists(more = false)
+            ChannelTab.Home -> Unit
+        }
+        scope.launch {
+            fetchChannel(isRefresh = true)
+            refreshing = false
+        }
+    }
+
+    private suspend fun fetchChannel(isRefresh: Boolean) {
+        // Signed out, the page loads alongside NewPipe's details when the address has the id. Signed
+        // in it waits for the channel's name and picture, which go to Bells with its bell.
+        val early = channelIdIn(url)?.takeIf { !Account.signedIn }?.let { id -> scope.async { runCatching { InnerTube.channelHome(id, null, null) } } }
+        runCatching { YouTube.channel(url) }
+            .onSuccess { d ->
+                val page = early?.await() ?: runCatching { InnerTube.channelHome(d.id, d.name, d.avatar) }
+                page.exceptionOrNull()?.let { if (it is CancellationException) throw it; AppLog.w("Skipii", "channel: couldn't read ${d.id}'s page; uploads only", it) }
+                // Profile and tabs land together, so the page never shifts as the tabs arrive.
+                details = d
+                home = page.getOrNull()?.let { h ->
+                    val filledHome = h.copy(featured = h.featured?.let(::fill), shelves = h.shelves.map { s -> s.copy(videos = s.videos.map(::fill)) })
+                    ResumeStore.seedFromYouTube(listOfNotNull(filledHome.featured) + filledHome.shelves.flatMap { it.videos })
+                    filledHome
+                }
+                subscribed = home?.subscribed
+            }
+            .onFailure {
+                if (it is CancellationException) throw it
+                if (!isRefresh || details == null) error = YouTube.friendlyError(it)
+            }
     }
 
     fun show(t: ChannelTab) { tab = t }
@@ -342,43 +369,51 @@ fun ChannelScreen(
             d == null -> Box(Modifier.fillMaxWidth().padding(top = top + 60.dp), Alignment.Center) {
                 CircularProgressIndicator(color = c.primary, strokeWidth = 4.dp, modifier = Modifier.size(36.dp))
             }
-            else -> LazyColumn(state = list, contentPadding = contentPadding.withTop(top)) {
-                item(key = ProfileKey) { ChannelProfile(state, d, onMessage) }
-                if (hasTabs) item(key = TabsKey) {
-                    UnderlineTabs(tabLabels, tabs.indexOf(current), { pick(tabs[it]) }, TabsRowModifier)
-                }
-                when (current) {
-                    ChannelTab.Home -> homeTab(state, columns, onOpen, onOpenShorts, onOpenPlaylist, onLink = { link ->
-                        when (link) {
-                            is ShelfLink.Tab -> pick(link.tab)
-                            is ShelfLink.Playlist -> onOpenPlaylist(link.ref)
+            else -> {
+                val isRefreshing = state.refreshing ||
+                    (current == ChannelTab.Videos && state.videos.refreshing) ||
+                    (current == ChannelTab.Shorts && state.shorts.refreshing) ||
+                    (current == ChannelTab.Playlists && state.playlistsLoading && state.playlists.isNotEmpty())
+                PullToRefresh(enabled = true, refreshing = isRefreshing, onRefresh = state::refresh, topPadding = top) {
+                    LazyColumn(state = list, contentPadding = contentPadding.withTop(top)) {
+                        item(key = ProfileKey) { ChannelProfile(state, d, onMessage) }
+                        if (hasTabs) item(key = TabsKey) {
+                            UnderlineTabs(tabLabels, tabs.indexOf(current), { pick(tabs[it]) }, TabsRowModifier)
                         }
-                    })
-                    ChannelTab.Videos -> {
-                        val feed = state.videos
-                        if (feed.chips.size > 1) item(key = "sorts") { SortChips(feed.chips, feed.chip) { holdIfPinned(); feed.selectChip(it) } }
-                        videoCards(feed.videos, columns, onOpen)
-                        feedTail(feed.loading || feed.hasMore || feed.waiting, feed.error.takeIf { feed.videos.isEmpty() }, feed::refresh,
-                            empty = if (feed.loadedEmpty) R.string.ui_channel_no_videos else null, alone = feed.videos.isEmpty())
-                    }
-                    ChannelTab.Shorts -> {
-                        val feed = state.shorts
-                        val perRow = (columns * 2).coerceAtMost(6)
-                        val rows = feed.videos.withIndex().chunked(perRow)
-                        items(rows, key = { "shorts-" + it.first().value.id }) { row ->
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { (i, s) -> ShortTile(s, Modifier.weight(1f)) { onOpenShorts(state.shortsFrom(i)) } }
-                                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
+                        when (current) {
+                            ChannelTab.Home -> homeTab(state, columns, onOpen, onOpenShorts, onOpenPlaylist, onLink = { link ->
+                                when (link) {
+                                    is ShelfLink.Tab -> pick(link.tab)
+                                    is ShelfLink.Playlist -> onOpenPlaylist(link.ref)
+                                }
+                            })
+                            ChannelTab.Videos -> {
+                                val feed = state.videos
+                                if (feed.chips.size > 1) item(key = "sorts") { SortChips(feed.chips, feed.chip) { holdIfPinned(); feed.selectChip(it) } }
+                                videoCards(feed.videos, columns, onOpen)
+                                feedTail(feed.loading || feed.hasMore || feed.waiting, feed.error.takeIf { feed.videos.isEmpty() }, feed::refresh,
+                                    empty = if (feed.loadedEmpty) R.string.ui_channel_no_videos else null, alone = feed.videos.isEmpty())
+                            }
+                            ChannelTab.Shorts -> {
+                                val feed = state.shorts
+                                val perRow = (columns * 2).coerceAtMost(6)
+                                val rows = feed.videos.withIndex().chunked(perRow)
+                                items(rows, key = { "shorts-" + it.first().value.id }) { row ->
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        row.forEach { (i, s) -> ShortTile(s, Modifier.weight(1f)) { onOpenShorts(state.shortsFrom(i)) } }
+                                        repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                                feedTail(feed.loading || feed.hasMore || feed.waiting, feed.error.takeIf { feed.videos.isEmpty() }, feed::refresh,
+                                    empty = if (feed.loadedEmpty) R.string.ui_channel_no_shorts else null, alone = feed.videos.isEmpty())
+                            }
+                            ChannelTab.Playlists -> {
+                                items(state.playlists, key = { "playlist-" + it.id }) { p -> PlaylistRow(p) { onOpenPlaylist(p) } }
+                                feedTail(state.playlistsLoading || state.playlistsHaveMore || !state.playlistsTried, state.playlistsError.takeIf { state.playlists.isEmpty() },
+                                    { state.loadPlaylists(more = false) }, empty = if (state.playlistsEmpty) R.string.ui_channel_no_playlists else null,
+                                    alone = state.playlists.isEmpty())
                             }
                         }
-                        feedTail(feed.loading || feed.hasMore || feed.waiting, feed.error.takeIf { feed.videos.isEmpty() }, feed::refresh,
-                            empty = if (feed.loadedEmpty) R.string.ui_channel_no_shorts else null, alone = feed.videos.isEmpty())
-                    }
-                    ChannelTab.Playlists -> {
-                        items(state.playlists, key = { "playlist-" + it.id }) { p -> PlaylistRow(p) { onOpenPlaylist(p) } }
-                        feedTail(state.playlistsLoading || state.playlistsHaveMore || !state.playlistsTried, state.playlistsError.takeIf { state.playlists.isEmpty() },
-                            { state.loadPlaylists(more = false) }, empty = if (state.playlistsEmpty) R.string.ui_channel_no_playlists else null,
-                            alone = state.playlists.isEmpty())
                     }
                 }
             }

@@ -468,14 +468,14 @@ class PlayerState(private val scope: CoroutineScope) {
         val linked = startAt?.takeIf { it.first == item.id }?.second
         startAt = null
         // A live stream opens at the live edge (its default position).
-        replaceCurrent(player, item, positionMs = linked ?: if (item.live) C.TIME_UNSET else ResumeStore.startPosition(item.id))
+        replaceCurrent(player, item, positionMs = linked ?: if (item.live) C.TIME_UNSET else ResumeStore.startPosition(item))
         pendingList?.takeIf { it.first == item.id }?.let { (_, rest) ->
             pendingList = null
             clearQueue()
             rest.forEach { known[it.id] = it }
             player.addMediaItems(rest.map(::mediaItemFor))
         }
-        player.play()
+        if (!wantBackground || !BackgroundPlay.shouldPauseOffScreen()) player.play()
     }
 
     /** Play all / Shuffle's videos after the first, queued once the first is in the current slot. */
@@ -942,7 +942,12 @@ class PlayerState(private val scope: CoroutineScope) {
     }
 
     /** Fresh links too: the cached ones may be exactly what YouTube refused. */
-    fun retry(expand: Boolean = true) = current?.let { item -> StreamCache.invalidate(item.id); current = null; open(item, expand = expand) }
+    fun retry(expand: Boolean = true) = current?.let { item ->
+        StreamCache.invalidate(item.id)
+        PlayerFallback.clearVisitors()
+        current = null
+        open(item, expand = expand)
+    }
 
     /**
      * The video in YouTube's own app (or the browser), from where it stopped: the way out when
@@ -952,15 +957,13 @@ class PlayerState(private val scope: CoroutineScope) {
         val item = current ?: return
         val seconds = positionMs / 1000
         val url = YouTube.watchUrl(item.id) + if (seconds > 0) "&t=${seconds}s" else ""
-        try {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: android.content.ActivityNotFoundException) {
+        if (!YouTubeLinks.openExternally(context, url)) {
             actionMessage = str(R.string.settings_no_app)
         }
     }
 
     fun pause() {
-        controller?.pause()
+        controller?.pause() ?: PlaybackService.pauseNow()
     }
 
     fun togglePlay() {

@@ -25,18 +25,19 @@ data class Description(val text: String, val links: List<DescriptionLink> = empt
         val Empty = Description("")
 
         /** From NewPipe's HTML description (`<a href>` around every link, timestamp, hashtag and @mention). */
-        fun fromHtml(html: String): Description {
+        fun fromHtml(html: String, videoId: String? = null): Description {
             val spanned = HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_COMPACT)
-            return fromSpanned(spanned)
+            return fromSpanned(spanned, videoId)
         }
 
-        /** From a plain-text description: bare web addresses become links. */
-        fun fromPlain(text: String): Description = linkifyBare(text.trim(), emptyList())
+        /** From a plain-text description: bare web addresses and timestamps (when [videoId] is set) become links. */
+        fun fromPlain(text: String, videoId: String? = null): Description =
+            linkifyBare(text.trim(), emptyList(), videoId)
 
         /** [text] with [links], plus its bare web addresses outside them. */
-        fun withBareLinks(text: String, links: List<DescriptionLink>): Description = linkifyBare(text, links)
+        fun withBareLinks(text: String, links: List<DescriptionLink>): Description = linkifyBare(text, links, videoId = null)
 
-        private fun fromSpanned(spanned: Spanned): Description {
+        private fun fromSpanned(spanned: Spanned, videoId: String?): Description {
             val spans = spanned.getSpans(0, spanned.length, URLSpan::class.java)
                 .sortedBy { spanned.getSpanStart(it) }
             val out = StringBuilder()
@@ -62,20 +63,24 @@ data class Description(val text: String, val links: List<DescriptionLink> = empt
                 val e = (l.end - lead).coerceAtMost(text.length)
                 if (e > s && l.url.isNotBlank()) l.copy(start = s, end = e) else null
             }
-            return linkifyBare(text, moved)
+            return linkifyBare(text, moved, videoId)
         }
 
         private val BareUrl = Regex("""https?://[^\s<>"]+""")
 
-        /** Bare http(s) addresses outside [links] become links too (a trailing . , ) ! ? stays text). */
-        private fun linkifyBare(text: String, links: List<DescriptionLink>): Description {
-            val extra = BareUrl.findAll(text).mapNotNull { m ->
+        /** Bare http(s) addresses (and bare timestamps when [videoId] is given) outside [links] become links too. */
+        private fun linkifyBare(text: String, links: List<DescriptionLink>, videoId: String?): Description {
+            val extraUrls = BareUrl.findAll(text).mapNotNull { m ->
                 val trimmed = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':', '\'', '"')
                 val r = m.range.first until m.range.first + trimmed.length
                 if (trimmed.length < 10 || links.any { it.start < r.last + 1 && r.first < it.end }) null
                 else DescriptionLink(r.first, r.last + 1, trimmed)
             }.toList()
-            return Description(text, (links + extra).sortedBy { it.start })
+            val combined = links + extraUrls
+            val extraStamps = if (videoId == null) emptyList() else findTimestamps(text, videoId).filter { s ->
+                combined.none { it.start < s.end && s.start < it.end }
+            }
+            return Description(text, (combined + extraStamps).sortedBy { it.start })
         }
     }
 }
@@ -260,6 +265,26 @@ object YouTubeLinks {
         else android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
     }
 
+    /**
+     * Opens [url] in YouTube's own app (or a browser), never looping back into Skipii even when
+     * Skipii is set as the default handler for YouTube links.
+     */
+    fun openExternally(context: android.content.Context, url: String): Boolean {
+        val pm = context.packageManager
+        val base = view(url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        val candidates = pm.queryIntentActivities(base, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            .map { it.activityInfo.packageName }
+            .filter { it != context.packageName }
+        val target = candidates.firstOrNull { it == "com.google.android.youtube" } ?: candidates.firstOrNull()
+        val intent = if (target != null) android.content.Intent(base).setPackage(target) else base
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+
     private fun view(url: String) = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
         .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
 
@@ -303,7 +328,12 @@ val LocalSearchOpener = androidx.compose.runtime.staticCompositionLocalOf<(Strin
  * text alone here, so timestamps are found by their shape.
  */
 fun commentLinks(text: String, videoId: String?): Description {
-    val stamps = if (videoId == null) emptyList() else Timestamp.findAll(text).mapNotNull { m ->
+    val stamps = if (videoId == null) emptyList() else findTimestamps(text, videoId)
+    return Description.withBareLinks(text, stamps)
+}
+
+internal fun findTimestamps(text: String, videoId: String): List<DescriptionLink> =
+    Timestamp.findAll(text).mapNotNull { m ->
         val (h, mm, ss) = m.destructured
         val minutes = mm.toInt()
         val seconds = ss.toInt()
@@ -311,8 +341,6 @@ fun commentLinks(text: String, videoId: String?): Description {
         val total = (h.toIntOrNull() ?: 0) * 3600 + minutes * 60 + seconds
         DescriptionLink(m.range.first, m.range.last + 1, "https://www.youtube.com/watch?v=$videoId&t=${total}s")
     }.toList()
-    return Description.withBareLinks(text, stamps)
-}
 
 /** 4:21, 1:02:33 — not inside a longer run of digits and colons (a score "3:2:1", a time "12:30:45:10"). */
 private val Timestamp = Regex("""(?<![\d:])(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?![\d:])""")

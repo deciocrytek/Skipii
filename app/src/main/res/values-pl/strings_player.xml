@@ -54,6 +54,7 @@
     <string name="player_error_geo">Ten film nie jest dostępny w Twoim kraju.</string>
     <string name="player_error_bot_check">YouTube prosi o potwierdzenie, że nie jesteś botem.</string>
     <string name="player_error_bot_check_hint">Zwykle pomaga włączenie i wyłączenie trybu samolotowego.</string>
+    <string name="player_error_bot_check_hint_wifi">Zwykle pomaga przełączenie na dane mobilne lub wyłączenie VPN.</string>
     <string name="player_error_private">Ten film jest prywatny.</string>
     <string name="player_error_members_only">Ten film jest tylko dla wspierających kanał. Skipii nie odtwarza jeszcze takich filmów.</string>
     <string name="player_error_unavailable">Ten film jest niedostępny.</string>

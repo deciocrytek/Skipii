@@ -28,11 +28,14 @@ object ResumeStore {
     private var prefs: SharedPreferences? = null
     /** id → (positionMs, durationMs), also observable by the UI. */
     val positions = mutableStateMapOf<String, Pair<Long, Long>>()
+    /** Watched spots learned from YouTube's History / feed cards (in-memory only; local [positions] wins). */
+    val remotePositions = mutableStateMapOf<String, Pair<Long, Long>>()
 
     fun init(context: Context) {
         val p = People.prefs(context, "resume").also { prefs = it }
         // Also run on a switch between people (People.switchTo): only the new person's spots.
         positions.clear()
+        remotePositions.clear()
         p.all.forEach { (id, value) ->
             val parts = (value as? String)?.split(',') ?: return@forEach
             val pos = parts.getOrNull(0)?.toLongOrNull() ?: return@forEach
@@ -41,26 +44,43 @@ object ResumeStore {
         }
     }
 
+    /** Records YouTube's reported resume positions for videos not yet tracked locally in Skipii. Main thread. */
+    fun seedFromYouTube(videos: List<VideoItem>) {
+        for (v in videos) {
+            if (v.live || v.resumeSec <= 0L || positions.containsKey(v.id)) continue
+            val posMs = v.resumeSec * 1000L
+            val durMs = v.durationSec * 1000L
+            if (posMs < EDGE_MS || (durMs > 0L && posMs > durMs - EDGE_MS)) continue
+            remotePositions[v.id] = posMs to durMs
+        }
+    }
+
+    private fun entry(id: String): Pair<Long, Long>? = positions[id] ?: remotePositions[id]
+
     /** Where to start [id], or 0. */
-    fun startPosition(id: String): Long = positions[id]?.first ?: 0L
+    fun startPosition(id: String): Long = entry(id)?.first ?: 0L
+
+    /** Where to start [item]: local Skipii spot, else YouTube's reported spot on the card, else 0. */
+    fun startPosition(item: VideoItem): Long = entry(item.id)?.first ?: (item.resumeSec * 1000L)
 
     /** The spot kept for [id], else the player's default position (a live stream's is its edge). */
-    fun startPositionOrUnset(id: String): Long = positions[id]?.first ?: androidx.media3.common.C.TIME_UNSET
+    fun startPositionOrUnset(id: String): Long = entry(id)?.first ?: androidx.media3.common.C.TIME_UNSET
 
     /** 0..1 watched, or null if never started / finished. For thumbnail bars. */
     fun progress(id: String): Float? {
-        val (pos, dur) = positions[id] ?: return null
+        val (pos, dur) = entry(id) ?: return null
         return if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else null
     }
 
     /** Unwatched time left in ms, or null if not partially watched. */
     fun remainingMs(id: String): Long? {
-        val (pos, dur) = positions[id] ?: return null
+        val (pos, dur) = entry(id) ?: return null
         return if (dur > 0L) (dur - pos).coerceAtLeast(0L) else null
     }
 
     fun save(id: String, positionMs: Long, durationMs: Long) {
         if (id.isBlank() || durationMs <= 0 || durationMs == C.TIME_UNSET) return
+        remotePositions.remove(id)
         if (positionMs < EDGE_MS || positionMs > durationMs - EDGE_MS) {
             // Barely started or essentially finished: nothing to resume.
             if (positions.remove(id) != null) prefs?.edit()?.remove(id)?.apply()

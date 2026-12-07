@@ -81,4 +81,35 @@ class PeopleTest {
         assertEquals("Sam's Cooking", Person("p1", name = "Typed", googleName = "Sam's Cooking").displayName)
         assertEquals("Typed", Person("p2", name = "Typed").displayName)
     }
+
+    @Test
+    fun expiredOrClearedCookiesAreRemoved() {
+        val jar = AccountJar(null).apply { replace("SAPISID=keep; OLD1=v1; OLD2=v2; OLD3=v3; KEEP=ok") }
+        jar.absorbSetCookies(
+            listOf(
+                "OLD1=gone; Max-Age=0; Path=/",
+                "OLD2=; Path=/",
+                "OLD3=gone; Expires=Mon, 01-Jan-1990 00:00:00 GMT; Path=/",
+                "KEEP=updated; Expires=Wed, 01-Jan-2030 00:00:00 GMT; Path=/",
+            ),
+        )
+        assertTrue(jar.has("SAPISID"))
+        assertFalse(jar.has("OLD1"))
+        assertFalse(jar.has("OLD2"))
+        assertFalse(jar.has("OLD3"))
+        assertTrue("KEEP=updated" in jar.cookieHeader())
+    }
+
+    @Test
+    fun effectiveGlAndVisitorDataUpdate() {
+        val jar = AccountJar(null)
+        val region = jar.effectiveGl()
+        assertEquals(2, region.length)
+        assertTrue(region.all { it in 'A'..'Z' })
+        jar.noteVisitorData("CgtFRESH_VISITOR")
+        assertEquals("CgtFRESH_VISITOR", jar.visitorData)
+        jar.clear()
+        assertNull(jar.visitorData)
+        assertNull(jar.gl)
+    }
 }

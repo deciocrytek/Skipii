@@ -55,9 +55,9 @@ object TopVideos {
     }
 
     private suspend fun fetch(source: Source): List<VideoItem> = when (source) {
-        is TopicPage -> InnerTube.parseFeed(InnerTube.post("browse", JSONObject().put("browseId", source.channelId), anonymous = true)).videos
+        is TopicPage -> InnerTube.parseFeed(InnerTube.post("browse", JSONObject().put("browseId", source.channelId), anonymous = true, gl = "US")).videos
         is Trending -> YouTube.kiosk(source.kioskId)
-        is Chart -> InnerTube.parseFeed(InnerTube.post("browse", JSONObject().put("browseId", "VL" + source.playlistId), anonymous = true)).videos
+        is Chart -> InnerTube.parseFeed(InnerTube.post("browse", JSONObject().put("browseId", "VL" + source.playlistId), anonymous = true, gl = "US")).videos
     }
 
     private fun keep(v: VideoItem) = !v.live && !v.upcoming && !(v.durationSec in 1..SHORT_MAX_SEC)

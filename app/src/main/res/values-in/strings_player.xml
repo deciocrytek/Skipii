@@ -50,6 +50,7 @@
     <string name="player_error_geo">Video ini tidak tersedia di negara Anda.</string>
     <string name="player_error_bot_check">YouTube meminta konfirmasi bahwa Anda bukan bot.</string>
     <string name="player_error_bot_check_hint">Menyalakan lalu mematikan mode pesawat biasanya mengatasinya.</string>
+    <string name="player_error_bot_check_hint_wifi">Beralih ke data seluler atau mematikan VPN biasanya mengatasinya.</string>
     <string name="player_error_private">Video ini bersifat pribadi.</string>
     <string name="player_error_members_only">Video ini khusus anggota. Skipii belum dapat memutar video khusus anggota.</string>
     <string name="player_error_unavailable">Video ini tidak tersedia.</string>

@@ -51,6 +51,7 @@
     <string name="player_error_geo">Video này không có ở quốc gia của bạn.</string>
     <string name="player_error_bot_check">YouTube đang yêu cầu xác nhận bạn không phải là bot.</string>
     <string name="player_error_bot_check_hint">Bật rồi tắt chế độ máy bay thường sẽ khắc phục được.</string>
+    <string name="player_error_bot_check_hint_wifi">Chuyển sang dữ liệu di động hoặc tắt VPN thường sẽ khắc phục được.</string>
     <string name="player_error_private">Đây là video riêng tư.</string>
     <string name="player_error_members_only">Video này chỉ dành cho hội viên. Skipii chưa thể phát video dành cho hội viên.</string>
     <string name="player_error_unavailable">Video này không có sẵn.</string>

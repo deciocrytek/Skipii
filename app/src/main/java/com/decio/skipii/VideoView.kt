@@ -2127,7 +2127,7 @@ internal fun BoxScope.ErrorPanel(message: String, state: PlayerState, onCollapse
         if (state.botCheck) {
             Text(stringResource(R.string.player_error_bot_check), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.player_error_bot_check_hint), color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+            Text(stringResource(YouTube.botCheckHintRes()), color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
         } else {
             Text(message, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
         }

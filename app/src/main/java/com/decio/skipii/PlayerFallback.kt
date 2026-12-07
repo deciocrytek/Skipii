@@ -5,32 +5,45 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * "Sign in to confirm you're not a bot": on some networks (mobile carriers share addresses)
- * YouTube refuses the extractor's anonymous ANDROID player request, and the extractor gives
- * up. The check is per client as well as per address, and that ANDROID answer only ever
- * supplies the video's details: its formats are SABR-only (no URLs), so every stream Skipii
- * plays comes from the extractor's second request, as VISIONOS.
+ * "Sign in to confirm you're not a bot": on some networks (shared mobile addresses, VPNs, or
+ * Wi-Fi IPs after bursts of anonymous requests) YouTube refuses the extractor's anonymous ANDROID
+ * player request, and the extractor gives up. The check is per client as well as per address, and
+ * that ANDROID answer only ever supplies the video's details: its formats are SABR-only (no URLs),
+ * so every stream Skipii plays comes from the extractor's second request, as VISIONOS.
  *
- * So when ANDROID is refused, VISIONOS is asked for the same details and its answer stands
- * in, minus its stream URLs, leaving the ANDROID slot exactly as it normally is. The streams
- * still come from the extractor's own VISIONOS request, as on any other network. (Its links
- * also serve whole files; ANDROID_VR and IOS links 403 past the first chunk without a
- * proof-of-origin token, so they're no use here.) Client values mirror NewPipeExtractor's
- * ClientsConstants; update them together.
+ * So when ANDROID is refused, VISIONOS is asked for the same details — with its own VISIONOS
+ * visitor id (never reusing the refused ANDROID one) — and its answer stands in, minus its stream
+ * URLs, leaving the ANDROID slot exactly as it normally is. The streams still come from the
+ * extractor's own VISIONOS request, as on any other network. (Its links also serve whole files;
+ * ANDROID_VR and IOS links 403 on deep seeks without a proof-of-origin token, so they're no use
+ * here.)
  *
- * When VISIONOS is refused as well there is no third client to try (probed 2026-10-27):
- * TVHTML5_SIMPLY and MWEB still answer, but only with signed links whose n parameter needs
- * YouTube's player JavaScript, which extractor 0.26.5 can no longer run (dev neither, without
- * an external JS engine); WEB is SABR-only and ANDROID_VR links 403 past the first chunk.
- * [BotCheck] waits it out instead; the check comes and goes within minutes.
+ * When NewPipeExtractor 0.26.5's own VISIONOS 1.02 request is refused, we clear any cached
+ * visitor ids and try once with VISIONOS 1.04 (NewPipeExtractor 0.27.1's updated client) and a
+ * freshly minted visitor id before noting the refusal for [BotCheck]. We also cache `/visitor_id`
+ * responses per `(host, clientName)` while healthy — cutting per-video anonymous InnerTube
+ * traffic by 3 requests/video — and clear them immediately on any bot check or network change.
  */
 object PlayerFallback {
-    private const val CLIENT_NAME = "VISIONOS"
-    private const val CLIENT_ID = "101"
-    private const val CLIENT_VERSION = "1.02"
-    private const val USER_AGENT = "com.google.ios.youtube/1.02 (RealityDevice14,1; U; CPU visionOS 25_6_0 like Mac OS X)"
+    internal const val CLIENT_NAME = "VISIONOS"
+    internal const val CLIENT_VERSION = "1.04"
+    internal const val DEVICE_MODEL = "RealityDevice17,1"
+    internal const val OS_VERSION = "26.6.0.23O770"
+    internal const val USER_AGENT = "com.google.ios.youtube/1.04 (RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X)"
+
+    private const val VISITOR_CACHE_TTL_MS = 15 * 60 * 1000L
+
+    private data class CachedVisitor(val body: String, val storedAt: Long)
+
+    private val visitorResponses = ConcurrentHashMap<String, CachedVisitor>()
+    @Volatile private var cachedVisionOsVisitor: String? = null
+    @Volatile private var cachedVisionOsVisitorAt = 0L
+
+    /** Monotonic clock in ms; overridable in unit tests. */
+    internal var nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
 
     /** The extractor's ANDROID player request (it goes through the shorts "reel" endpoint). */
     private fun isReel(url: String) = "/youtubei/v1/reel/reel_item_watch" in url
@@ -38,46 +51,119 @@ object PlayerFallback {
     /** The extractor's own VISIONOS player request, the one every stream link comes from. */
     private fun isVisionOs(url: String) = "youtubei.googleapis.com/youtubei/v1/player" in url
 
+    /** YouTube's anonymous visitor-id minting endpoint, called 3× per extraction by NewPipe 0.26.5. */
+    fun isVisitorId(url: String) = "/youtubei/v1/visitor_id" in url
+
     fun handles(url: String) = isReel(url) || isVisionOs(url)
+
+    /** Drops cached visitor ids (network changed, manual retry, or YouTube flagged them). */
+    fun clearVisitors() {
+        visitorResponses.clear()
+        cachedVisionOsVisitor = null
+        cachedVisionOsVisitorAt = 0L
+    }
+
+    internal fun visitorCacheKey(url: String, requestBody: ByteArray?): String? {
+        val host = url.toHttpUrlOrNull()?.host ?: return null
+        val clientName = requestBody?.let {
+            runCatching { JSONObject(String(it)).optJSONObject("context")?.optJSONObject("client")?.optString("clientName") }.getOrNull()
+        }?.ifBlank { null } ?: return null
+        return "$host|$clientName"
+    }
+
+    /** Returns a fresh cached `/visitor_id` response body for `(host, clientName)`, or null. */
+    fun cachedVisitorResponse(url: String, requestBody: ByteArray?): String? {
+        if (!isVisitorId(url)) return null
+        val key = visitorCacheKey(url, requestBody) ?: return null
+        val entry = visitorResponses[key] ?: return null
+        if (nowMs() - entry.storedAt >= VISITOR_CACHE_TTL_MS) {
+            visitorResponses.remove(key, entry)
+            return null
+        }
+        return entry.body
+    }
+
+    /** Stores a valid `/visitor_id` response so rapid extractions (e.g. Shorts) don't spam it. */
+    fun rememberVisitorResponse(url: String, requestBody: ByteArray?, responseBody: String?) {
+        if (!isVisitorId(url) || responseBody.isNullOrBlank()) return
+        val key = visitorCacheKey(url, requestBody) ?: return
+        val vd = runCatching { JSONObject(responseBody).optJSONObject("responseContext")?.optString("visitorData") }.getOrNull()
+        if (vd.isNullOrBlank()) return
+        visitorResponses[key] = CachedVisitor(responseBody, nowMs())
+    }
 
     /** [responseBody] is YouTube's answer to [url] (one that [handles]); returns what the extractor gets. */
     fun substitute(url: String, requestBody: ByteArray?, responseBody: String?): String? =
-        if (isReel(url)) substituteReel(requestBody, responseBody) else responseBody.also { noteVisionOs(url, it) }
+        if (isReel(url)) substituteReel(requestBody, responseBody) else substituteVisionOs(url, requestBody, responseBody)
 
     /**
-     * The extractor ignores a refused VISIONOS answer: it reads the details from ANDROID and
-     * finds no stream links but ANDROID's 360p combined one, which then played without a word.
-     * Noted here so [StreamCache] can report it as the bot check it is (and [BotCheck] retry it).
+     * NewPipeExtractor 0.26.5 sends VISIONOS 1.02 and silently ignores a refused answer (falling back
+     * to ANDROID's 360p combined stream). On a bot check here, clear cached visitor ids and try
+     * once with updated VISIONOS 1.04 and a fresh visitor id; only if that is refused too do we
+     * note the refusal so [StreamCache] reports it as a bot check (and [BotCheck] retries it).
      */
-    private fun noteVisionOs(url: String, responseBody: String?) {
+    private fun substituteVisionOs(url: String, requestBody: ByteArray?, responseBody: String?): String? {
         val status = runCatching { JSONObject(responseBody.orEmpty()) }.getOrNull()?.optJSONObject("playabilityStatus")
-        if (!isBotCheck(status)) return
-        val videoId = url.toHttpUrlOrNull()?.queryParameter("id") ?: return
+        if (!isBotCheck(status)) return responseBody
+        clearVisitors()
+        val reqClient = requestBody?.let {
+            runCatching { JSONObject(String(it)).optJSONObject("context")?.optJSONObject("client") }.getOrNull()
+        }
+        val videoId = url.toHttpUrlOrNull()?.queryParameter("id")
+            ?: requestBody?.let { runCatching { JSONObject(String(it)).optString("videoId") }.getOrNull() }?.ifEmpty { null }
+            ?: return responseBody
+        val hl = reqClient?.optString("hl")?.ifEmpty { null } ?: "en"
+        val gl = reqClient?.optString("gl")?.ifEmpty { null } ?: "US"
+        val recovered = runCatching { askVisionOs(videoId, hl, gl, forceFreshVisitor = true) }
+            .onFailure { AppLog.w("Skipii", "bot check on VISIONOS for $videoId; $CLIENT_VERSION retry failed", it) }
+            .getOrNull()
+        val recoveredStatus = recovered?.optJSONObject("playabilityStatus")?.optString("status")
+        if (recovered != null && recoveredStatus == "OK") {
+            AppLog.i("Skipii", "bot check on VISIONOS for $videoId; recovered with VISIONOS $CLIENT_VERSION")
+            return recovered.toString()
+        }
         AppLog.w("Skipii", "bot check on VISIONOS for $videoId; no stream links this time")
         BotCheck.noteRefused(videoId)
+        return responseBody
     }
 
     /**
      * [responseBody] is YouTube's answer to the reel request [requestBody]. Returns it as is
-     * unless it's a bot check; then a stand-in `{"playerResponse": …}` from VISIONOS, or the
-     * original if VISIONOS is refused too (the extractor then reports the bot check).
+     * unless it's a bot check; then a stand-in `{"playerResponse": …}` from VISIONOS (using its
+     * own VISIONOS visitor id, never the refused ANDROID one), or the original if VISIONOS is
+     * refused too (the extractor then reports the bot check).
      */
     private fun substituteReel(requestBody: ByteArray?, responseBody: String?): String? {
         val reelStatus = runCatching { JSONObject(responseBody.orEmpty()) }.getOrNull()
             ?.optJSONObject("playerResponse")?.optJSONObject("playabilityStatus")
         if (requestBody == null || responseBody == null || !isBotCheck(reelStatus)) return responseBody
+        // The ANDROID visitor id was just refused; drop ANDROID's cached entry so the next load gets a new one.
+        visitorResponses.keys.filter { it.endsWith("|ANDROID") }.forEach { visitorResponses.remove(it) }
         val request = runCatching { JSONObject(String(requestBody)) }.getOrNull() ?: return responseBody
         val player = request.optJSONObject("playerRequest") ?: return responseBody
         val videoId = player.optString("videoId").ifEmpty { return responseBody }
-        val answer = runCatching { ask(player, request.optJSONObject("context")?.optJSONObject("client")) }
+        val originalClient = request.optJSONObject("context")?.optJSONObject("client")
+        val hl = originalClient?.optString("hl")?.ifEmpty { null } ?: "en"
+        val gl = originalClient?.optString("gl")?.ifEmpty { null } ?: "US"
+        val usedCached = hasFreshVisionOsVisitor()
+        var answer = runCatching { askVisionOs(videoId, hl, gl, forceFreshVisitor = false) }
             .onFailure { AppLog.w("Skipii", "bot check on ANDROID for $videoId; VISIONOS request failed", it) }
             .getOrNull() ?: return responseBody
-        val status = answer.optJSONObject("playabilityStatus")?.optString("status")
-        if (status != "OK") {
-            AppLog.w("Skipii", "bot check on ANDROID for $videoId; VISIONOS said $status too")
+        var status = answer.optJSONObject("playabilityStatus")
+        if (isBotCheck(status) && usedCached) {
+            clearVisitors()
+            answer = runCatching { askVisionOs(videoId, hl, gl, forceFreshVisitor = true) }
+                .onFailure { AppLog.w("Skipii", "bot check on ANDROID for $videoId; fresh VISIONOS retry failed", it) }
+                .getOrNull() ?: return responseBody
+            status = answer.optJSONObject("playabilityStatus")
+        }
+        val statusName = status?.optString("status")
+        if (statusName != "OK") {
+            clearVisitors()
+            AppLog.w("Skipii", "bot check on ANDROID for $videoId; VISIONOS said $statusName too")
             return responseBody
         }
-        AppLog.i("Skipii", "bot check on ANDROID for $videoId; details from VISIONOS instead")
+        AppLog.i("Skipii", "bot check on ANDROID for $videoId; details from VISIONOS $CLIENT_VERSION instead")
         answer.optJSONObject("streamingData")?.let { data ->
             listOf("formats", "adaptiveFormats").forEach { key -> data.optJSONArray(key)?.let(::dropUrls) }
         }
@@ -85,7 +171,7 @@ object PlayerFallback {
     }
 
     /** [status] is a player answer's playabilityStatus. Same test as the extractor's checkPlayabilityStatus. */
-    private fun isBotCheck(status: JSONObject?): Boolean =
+    internal fun isBotCheck(status: JSONObject?): Boolean =
         status != null && status.optString("status").equals("LOGIN_REQUIRED", ignoreCase = true) &&
             "a bot" in status.optString("reason")
 
@@ -96,60 +182,80 @@ object PlayerFallback {
         }
     }
 
-    /**
-     * A fresh player answer for [videoId] from this client on its own (captions' second try, GitHub #64: a caption
-     * link that came back empty or expired). It needs a visitor id, else it may answer with a bot check.
-     */
-    internal fun freshAnswer(videoId: String): JSONObject {
+    private fun hasFreshVisionOsVisitor(): Boolean =
+        cachedVisionOsVisitor != null && nowMs() - cachedVisionOsVisitorAt < VISITOR_CACHE_TTL_MS
+
+    private fun visionOsVisitor(hl: String, gl: String, forceFresh: Boolean): String {
+        val now = nowMs()
+        if (!forceFresh) {
+            cachedVisionOsVisitor?.takeIf { now - cachedVisionOsVisitorAt < VISITOR_CACHE_TTL_MS }?.let { return it }
+        }
         val context = JSONObject().put(
             "client",
-            JSONObject().put("clientName", CLIENT_NAME).put("clientVersion", CLIENT_VERSION).put("hl", "en").put("gl", "US"),
+            buildVisionOsClient(hl, gl, visitorData = null),
         )
-        val visitor = okhttp3.Request.Builder()
+        val request = okhttp3.Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
             .post(JSONObject().put("context", context).toString().toRequestBody("application/json".toMediaType()))
             .header("User-Agent", USER_AGENT)
-            .header("X-YouTube-Client-Name", CLIENT_ID)
-            .header("X-YouTube-Client-Version", CLIENT_VERSION)
+            .header("X-Goog-Api-Format-Version", "2")
             .build()
-        val visitorData = Net.extractorClient.newCall(visitor).execute().use { response ->
+        val vd = Net.executeExtractor(request) { response ->
             if (!response.isSuccessful) null
             else runCatching { JSONObject(response.body!!.string()).optJSONObject("responseContext")?.optString("visitorData") }.getOrNull()
-        }.orEmpty()
-        return ask(JSONObject().put("videoId", videoId), JSONObject().put("visitorData", visitorData))
+        }?.takeIf { it.isNotEmpty() }
+        if (vd != null) {
+            cachedVisionOsVisitor = vd
+            cachedVisionOsVisitorAt = now
+        }
+        return vd.orEmpty()
     }
 
-    private fun ask(player: JSONObject, original: JSONObject?): JSONObject {
-        val visitorData = original?.optString("visitorData").orEmpty()
-        val client = JSONObject()
-            .put("clientName", CLIENT_NAME)
-            .put("clientVersion", CLIENT_VERSION)
-            .put("clientScreen", "WATCH")
-            .put("platform", "MOBILE")
-            .put("deviceMake", "Apple")
-            .put("deviceModel", "RealityDevice14,1")
-            .put("osName", "visionOS")
-            .put("osVersion", "25.6.0.23O471")
-            .put("hl", original?.optString("hl")?.ifEmpty { null } ?: "en")
-            .put("gl", original?.optString("gl")?.ifEmpty { null } ?: "US")
-            .apply { if (visitorData.isNotEmpty()) put("visitorData", visitorData) }
+    internal fun buildVisionOsClient(hl: String, gl: String, visitorData: String?): JSONObject = JSONObject()
+        .put("clientName", CLIENT_NAME)
+        .put("clientVersion", CLIENT_VERSION)
+        .put("clientScreen", "WATCH")
+        .put("platform", "MOBILE")
+        .put("deviceMake", "Apple")
+        .put("deviceModel", DEVICE_MODEL)
+        .put("osName", "visionOS")
+        .put("osVersion", OS_VERSION)
+        .put("hl", hl)
+        .put("gl", gl)
+        .apply { if (!visitorData.isNullOrEmpty()) put("visitorData", visitorData) }
+
+    /**
+     * A fresh player answer for [videoId] from VISIONOS on its own (captions' second try, GitHub #64:
+     * a caption link that came back empty or expired). Retries once with a newly minted visitor id
+     * if a cached visitor id triggers a bot check.
+     */
+    internal fun freshAnswer(videoId: String): JSONObject {
+        val usedCached = hasFreshVisionOsVisitor()
+        val first = askVisionOs(videoId, "en", "US", forceFreshVisitor = false)
+        if (usedCached && isBotCheck(first.optJSONObject("playabilityStatus"))) {
+            clearVisitors()
+            return askVisionOs(videoId, "en", "US", forceFreshVisitor = true)
+        }
+        return first
+    }
+
+    private fun askVisionOs(videoId: String, hl: String, gl: String, forceFreshVisitor: Boolean): JSONObject {
+        val visitorData = visionOsVisitor(hl, gl, forceFreshVisitor)
+        val client = buildVisionOsClient(hl, gl, visitorData)
         val body = JSONObject()
             .put("context", JSONObject().put("client", client))
-            .put("videoId", player.getString("videoId"))
+            .put("videoId", videoId)
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
         val request = okhttp3.Request.Builder()
-            .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .url("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&id=$videoId")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .header("User-Agent", USER_AGENT)
             .header("X-Goog-Api-Format-Version", "2")
-            .header("X-YouTube-Client-Name", CLIENT_ID)
-            .header("X-YouTube-Client-Version", CLIENT_VERSION)
-            .apply { if (visitorData.isNotEmpty()) header("X-Goog-Visitor-Id", visitorData) }
             .build()
-        Net.extractorClient.newCall(request).execute().use { response ->
+        return Net.executeExtractor(request) { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
-            return JSONObject(response.body!!.string())
+            JSONObject(response.body!!.string())
         }
     }
 }

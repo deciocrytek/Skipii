@@ -75,6 +75,9 @@ class PlaybackService : MediaSessionService() {
         /** See [handOverNow]; nothing to do when the service isn't running. Main thread. */
         fun handOver() { running?.handOverNow() }
 
+        /** Pauses the running engine directly on the main thread when the UI controller isn't connected yet. */
+        fun pauseNow() { running?.session?.player?.pause() }
+
         /**
          * Lets go of [surface] on the engine itself, at once (main thread). A SurfaceView's surface is gone
          * when surfaceDestroyed returns; the MediaController's clear reaches the engine only later, and a
@@ -427,8 +430,13 @@ private class DecoderStepDown(
         // A rebuilt video that failed again: its spinner flag goes (StreamRecoverer, after this, sets its own if it takes over).
         stepping?.let { if (StreamRecovery.recovering == it) StreamRecovery.recovering = null }
         stepping = null
-        if (error.errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) return
-        val format = (error as? androidx.media3.exoplayer.ExoPlaybackException)?.rendererFormat ?: return
+        if (error.errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED &&
+            error.errorCode != PlaybackException.ERROR_CODE_DECODING_FAILED
+        ) return
+        val format = ((error as? androidx.media3.exoplayer.ExoPlaybackException)?.rendererFormat
+            ?.takeIf { it.sampleMimeType?.startsWith("video/") == true })
+            ?: player.videoFormat
+            ?: return
         if (format.sampleMimeType?.startsWith("video/") != true) return
         val item = player.currentMediaItem ?: return
         // A download plays its one kept stream; without links (expired, network switch) a rebuild would be the bare

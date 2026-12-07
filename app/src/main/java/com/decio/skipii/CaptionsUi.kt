@@ -112,7 +112,29 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun CaptionLayer(state: PlayerState, bottom: Dp, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }) {
-    val cap = state.captions
+    CaptionLayer(
+        cap = state.captions,
+        isPlaying = { state.isPlaying },
+        positionMs = { if (state.isPlaying) state.controller?.currentPosition ?: state.positionMs else state.positionMs },
+        bottom = bottom,
+        modifier = modifier,
+        alpha = alpha,
+    )
+}
+
+/**
+ * The captions over the picture for any playback state ([cap], [isPlaying], [positionMs]):
+ * centred, [bottom] above its bottom edge, never wider than 92% of it.
+ */
+@Composable
+fun CaptionLayer(
+    cap: CaptionsState,
+    isPlaying: () -> Boolean,
+    positionMs: () -> Long,
+    bottom: Dp,
+    modifier: Modifier = Modifier,
+    alpha: () -> Float = { 1f },
+) {
     if (!cap.on) return
     val choice = cap.choice ?: return
     val cues = cap.cues
@@ -123,8 +145,8 @@ fun CaptionLayer(state: PlayerState, bottom: Dp, modifier: Modifier = Modifier, 
         while (true) {
             withFrameMillis { }
             // Paused, the position only moves on seeks: a few checks a second are plenty.
-            if (!state.isPlaying && frame++ % 6 != 0) continue
-            val t = if (state.isPlaying) state.controller?.currentPosition ?: state.positionMs else state.positionMs
+            if (!isPlaying() && frame++ % 6 != 0) continue
+            val t = positionMs()
             val now = if (pages != null) captionPageAt(pages, t, CaptionSettings.wordByWord) else captionLinesAt(cues, t)
             if (now != lines) lines = now
         }
@@ -335,11 +357,16 @@ fun CaptionsState.shows(option: CaptionOption.Pick) = on && choice == option.cho
 // ── Sheet (portrait, controls on the video) ───────────────────────────────────
 
 /** The captions list as a sheet, for the controls on the video (the pill shows it in the bar, fullscreen in a card). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaptionsSheet(state: PlayerState, onDismiss: () -> Unit, onTranscript: () -> Unit) {
+    CaptionsSheet(cap = state.captions, onDismiss = onDismiss, onTranscript = onTranscript)
+}
+
+/** Shared captions sheet for both the main player and Shorts ([onTranscript] null hides the Transcript button). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CaptionsSheet(cap: CaptionsState, onDismiss: () -> Unit, onTranscript: (() -> Unit)? = null) {
     val c = MaterialTheme.colorScheme
-    val cap = state.captions
     var all by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -364,7 +391,7 @@ fun CaptionsSheet(state: PlayerState, onDismiss: () -> Unit, onTranscript: () ->
                     CaptionOption.More -> CaptionSheetRow(stringResource(R.string.captions_more_languages), null, false) { all = true }
                 }
             }
-            if (cap.tracks.isNotEmpty()) {
+            if (cap.tracks.isNotEmpty() && onTranscript != null) {
                 Spacer(Modifier.height(10.dp))
                 Row(
                     Modifier.fillMaxWidth().height(48.dp).pressable(onClick = onTranscript).clip(CircleShape).background(c.surfaceContainerHigh),

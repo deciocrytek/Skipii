@@ -148,7 +148,14 @@ class SearchState(private val scope: CoroutineScope, private val channels: () ->
         typingJob = scope.launch {
             delay(SuggestDelayMs)
             // Both asked at once; the channel waits a little longer for its answer, then both land together.
-            val words = async { runCatching { SearchSuggestions.forQuery(q) }.getOrDefault(emptyList()) }
+            val words = async {
+                if (Account.signedIn) {
+                    runCatching { InnerTube.searchSuggestions(q) }.getOrNull()
+                        ?: InnerTube.SearchSuggestResult(emptyList(), runCatching { SearchSuggestions.forQuery(q) }.getOrDefault(emptyList()))
+                } else {
+                    InnerTube.SearchSuggestResult(emptyList(), runCatching { SearchSuggestions.forQuery(q) }.getOrDefault(emptyList()))
+                }
+            }
             val channel = async {
                 if (q.length < 3 || localChannel() != null) null
                 else withTimeoutOrNull(ChannelWaitMs) {
@@ -159,7 +166,8 @@ class SearchState(private val scope: CoroutineScope, private val channels: () ->
             val s = words.await()
             val c = channel.await()
             if (query.trim() != q) return@launch
-            suggestions = s
+            if (s.history.isNotEmpty()) SearchHistory.learnRemote(s.history)
+            suggestions = s.suggestions
             quickHit = c
         }
     }
@@ -246,6 +254,9 @@ fun SearchScreen(
     // The keyboard closed by Back or its own button drops the field's focus, so the results come back.
     val imeVisible = WindowInsets.isImeVisible
     LaunchedEffect(imeVisible) { if (!imeVisible && focused) focus.clearFocus() }
+    // Pull the signed-in account's YouTube search history when Search opens, account switches, or the bar gains focus.
+    val profile = Account.profile
+    LaunchedEffect(profile, focused) { if (profile != null) SearchHistory.sync() }
     val history = SearchHistory.matching(state.query)
     val typing = focused || state.submitted.isEmpty()
     val showSuggestions = typing && (history.isNotEmpty() || state.query.isNotBlank())

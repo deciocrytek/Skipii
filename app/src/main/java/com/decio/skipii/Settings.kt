@@ -1404,7 +1404,7 @@ private fun PlaybackPage(player: PlayerState) {
                 AudioOnly.enabled,
                 icon = Icons.Rounded.Headphones,
             ) { player.setAudioOnly(it) }
-            // GitHub #68: off = leaving the app or turning the screen off pauses (PiP and audio only excepted).
+            // GitHub #68 / #114: off = leaving the app or turning the screen off pauses (audio only excepted; PiP keeps playing while visible, pauses on lock).
             else -> SwitchSetting(
                 "background", shape,
                 stringResource(R.string.settings_background_play_title),

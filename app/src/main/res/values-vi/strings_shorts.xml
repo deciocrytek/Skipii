@@ -30,4 +30,11 @@
     <!-- Accessibility labels of the channel card's bell button. -->
     <string name="shorts_bell_on">Chuông đang bật: mọi video mới. Nhấn để tắt</string>
     <string name="shorts_bell_off">Chuông: nhận thông báo cho mọi video mới</string>
+    <!-- More options button, description panel, quality & captions rows on a Short. -->
+    <string name="shorts_more">Tùy chọn khác</string>
+    <string name="shorts_description">Mô tả</string>
+    <string name="shorts_description_close">Đóng mô tả</string>
+    <string name="shorts_no_description">Không có mô tả</string>
+    <string name="shorts_captions_unavailable">Không khả dụng</string>
+    <string name="shorts_quality_auto_best">Tốt nhất lên tới 720p</string>
 </resources>

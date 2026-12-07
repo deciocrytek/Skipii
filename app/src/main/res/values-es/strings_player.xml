@@ -52,6 +52,7 @@
     <string name="player_error_geo">Este video no está disponible en tu país.</string>
     <string name="player_error_bot_check">YouTube pide confirmar que no eres un bot.</string>
     <string name="player_error_bot_check_hint">Activar y desactivar el modo avión suele solucionarlo.</string>
+    <string name="player_error_bot_check_hint_wifi">Cambiar a datos móviles o desactivar la VPN suele solucionarlo.</string>
     <string name="player_error_private">Este video es privado.</string>
     <string name="player_error_members_only">Este video es solo para miembros. Skipii aún no puede reproducir videos solo para miembros.</string>
     <string name="player_error_unavailable">Este video no está disponible.</string>

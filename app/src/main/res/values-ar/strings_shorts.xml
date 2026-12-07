@@ -29,4 +29,11 @@
     <!-- Accessibility labels of the channel card's bell button. -->
     <string name="shorts_bell_on">الجرس مفعّل: كل فيديو جديد. انقر لإيقافه</string>
     <string name="shorts_bell_off">الجرس: تلقَّ إشعارًا بكل فيديو جديد</string>
+    <!-- More options button, description panel, quality & captions rows on a Short. -->
+    <string name="shorts_more">المزيد من الخيارات</string>
+    <string name="shorts_description">الوصف</string>
+    <string name="shorts_description_close">إغلاق الوصف</string>
+    <string name="shorts_no_description">لا يوجد وصف</string>
+    <string name="shorts_captions_unavailable">غير متاح</string>
+    <string name="shorts_quality_auto_best">الأفضل حتى 720p</string>
 </resources>

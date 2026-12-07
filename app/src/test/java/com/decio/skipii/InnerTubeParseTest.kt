@@ -227,10 +227,101 @@ class InnerTubeParseTest {
 
     /** The "Music" chip's answer (same capture): reloadContinuationItemsCommand on the feed's body, its own continuation. */
     @Test fun homeChipFeed() {
-        val page = InnerTube.parseFeed(fixture("home_chip_feed"))
+        val page = InnerTube.parseHomeFeed(fixture("home_chip_feed"))
         assertEquals(8, page.videos.size)
         assertTrue(page.next!!.startsWith("4qmFsgK"))
         page.videos.forEach { assertTrue("title for ${it.id}", it.title.isNotBlank()) }
+    }
+
+    /**
+     * Home drops injected editorial shelves (`richSectionRenderer` / `richShelfRenderer`, e.g. Breaking news /
+     * Top news) and ads (`adSlotRenderer`) while keeping regular `richItemRenderer` recommendations, older
+     * `richGridRowRenderer` rows, and the grid's own continuation token (#52 / #97).
+     */
+    @Test fun homeDropsShelvesAndAds() {
+        fun video(id: String, title: String) = JSONObject().put(
+            "videoRenderer",
+            JSONObject().put("videoId", id).put("title", JSONObject().put("simpleText", title)),
+        )
+        val contents = JSONArray()
+            .put(JSONObject().put("richItemRenderer", JSONObject().put("content", video("rec_vid_001", "My recommendation 1"))))
+            .put(
+                JSONObject().put(
+                    "richSectionRenderer",
+                    JSONObject().put(
+                        "content",
+                        JSONObject().put(
+                            "richShelfRenderer",
+                            JSONObject()
+                                .put("title", JSONObject().put("simpleText", "Breaking news"))
+                                .put(
+                                    "contents",
+                                    JSONArray()
+                                        .put(JSONObject().put("richItemRenderer", JSONObject().put("content", video("news_vid_01", "US election news 1"))))
+                                        .put(JSONObject().put("richItemRenderer", JSONObject().put("content", video("news_vid_02", "US election news 2"))))
+                                        .put(JSONObject().put("continuationItemRenderer", JSONObject().put("token", "shelf_token_should_ignore"))),
+                                ),
+                        ),
+                    ),
+                ),
+            )
+            .put(JSONObject().put("richItemRenderer", JSONObject().put("content", JSONObject().put("adSlotRenderer", video("ad_vid_0001", "Sponsored ad")))))
+            .put(
+                JSONObject().put(
+                    "richGridRowRenderer",
+                    JSONObject().put(
+                        "contents",
+                        JSONArray().put(JSONObject().put("richItemRenderer", JSONObject().put("content", video("rec_vid_002", "My recommendation 2")))),
+                    ),
+                ),
+            )
+            .put(JSONObject().put("continuationItemRenderer", JSONObject().put("token", "real_home_next")))
+        val root = JSONObject().put("richGridRenderer", JSONObject().put("contents", contents))
+        val page = InnerTube.parseHomeFeed(root)
+        assertEquals(listOf("rec_vid_001", "rec_vid_002"), page.videos.map { it.id })
+        assertEquals("real_home_next", page.next)
+        // Real captured Home page keeps all its recommendations intact.
+        val captured = InnerTube.parseHomeFeed(fixture("home_chips"))
+        assertEquals(8, captured.videos.size)
+        assertNotNull(captured.next)
+    }
+
+    /** Silent HTTP 200 logged-out responses are detected so expired sessions don't masquerade as personalized feeds. */
+    @Test fun detectsLoggedOutResponse() {
+        val byFlag = JSONObject().put(
+            "responseContext",
+            JSONObject().put("mainAppWebResponseContext", JSONObject().put("loggedOut", true)),
+        )
+        val byParam = JSONObject().put(
+            "responseContext",
+            JSONObject().put(
+                "serviceTrackingParams",
+                JSONArray().put(
+                    JSONObject().put("service", "GFEEDBACK").put(
+                        "params",
+                        JSONArray().put(JSONObject().put("key", "logged_in").put("value", "0")),
+                    ),
+                ),
+            ),
+        )
+        val signedIn = JSONObject().put(
+            "responseContext",
+            JSONObject()
+                .put("mainAppWebResponseContext", JSONObject().put("loggedOut", false))
+                .put(
+                    "serviceTrackingParams",
+                    JSONArray().put(
+                        JSONObject().put("service", "CSI").put(
+                            "params",
+                            JSONArray().put(JSONObject().put("key", "yt_li").put("value", "1")),
+                        ),
+                    ),
+                ),
+        )
+        assertTrue(InnerTube.isLoggedOutResponse(byFlag))
+        assertTrue(InnerTube.isLoggedOutResponse(byParam))
+        assertTrue(!InnerTube.isLoggedOutResponse(signedIn))
+        assertTrue(!InnerTube.isLoggedOutResponse(JSONObject()))
     }
 
     @Test fun viewCounts() {

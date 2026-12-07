@@ -30,4 +30,11 @@
     <!-- Accessibility labels of the channel card's bell button. -->
     <string name="shorts_bell_on">घंटी चालू: हर नया वीडियो. बंद करने के लिए टैप करें</string>
     <string name="shorts_bell_off">घंटी: हर नए वीडियो की सूचना पाएं</string>
+    <!-- More options button, description panel, quality & captions rows on a Short. -->
+    <string name="shorts_more">अधिक विकल्प</string>
+    <string name="shorts_description">विवरण</string>
+    <string name="shorts_description_close">विवरण बंद करें</string>
+    <string name="shorts_no_description">कोई विवरण नहीं</string>
+    <string name="shorts_captions_unavailable">उपलब्ध नहीं</string>
+    <string name="shorts_quality_auto_best">720p तक सर्वश्रेष्ठ</string>
 </resources>

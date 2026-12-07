@@ -67,13 +67,16 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         listOf<Any>(BotCheck, StreamRecovery, ChannelNames, Dismissed, IncomingLinks, StatusBarOverVideo, SharedVideoTexture, VideoFrames, LiveSetting, LiveReminders, Downloads, WatchedStore, RecentVideos, FeedFilters, SubscriptionGroups, OpenDownloads)
             .forEach { it.hashCode() }
         // Stream URLs are bound to the network they were fetched on: forget them on a switch.
-        getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        Net.onWifi = cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+        cm?.registerDefaultNetworkCallback(
             object : android.net.ConnectivityManager.NetworkCallback() {
                 private var last: android.net.Network? = null
                 /** Lost with nothing in its place yet: the next network to come up is a change even if it's the same one. */
                 private var down = false
 
                 override fun onAvailable(network: android.net.Network) {
+                    Net.onWifi = cm.getNetworkCapabilities(network)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
                     // Any network that wasn't there before, the first one too (the app may have started offline).
                     val changed = last != network || down
                     if (last != null && changed) StreamCache.invalidateAll()
@@ -84,10 +87,17 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
                     down = false
                 }
 
+                override fun onCapabilitiesChanged(network: android.net.Network, capabilities: android.net.NetworkCapabilities) {
+                    if (network == last) {
+                        Net.onWifi = capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                    }
+                }
+
                 override fun onLost(network: android.net.Network) {
                     if (network == last) {
                         AppLog.i("Skipii", "network: lost")
                         down = true
+                        Net.onWifi = false
                         Net.networkChanged(up = false)
                     }
                 }

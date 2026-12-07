@@ -29,4 +29,11 @@
     <!-- Accessibility labels of the channel card's bell button. -->
     <string name="shorts_bell_on">通知オン: すべての新しい動画。タップでオフ</string>
     <string name="shorts_bell_off">通知: 新しい動画ごとに通知を受け取る</string>
+    <!-- More options button, description panel, quality & captions rows on a Short. -->
+    <string name="shorts_more">その他のオプション</string>
+    <string name="shorts_description">概要</string>
+    <string name="shorts_description_close">概要を閉じる</string>
+    <string name="shorts_no_description">説明はありません</string>
+    <string name="shorts_captions_unavailable">利用不可</string>
+    <string name="shorts_quality_auto_best">最大 720p で最適</string>
 </resources>

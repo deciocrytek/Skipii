@@ -295,10 +295,10 @@ object People {
         Bells.init(context)
         SponsorBlock.init(context)
         ShortsSetting.init(context)
-        // What the last person's account said about videos and comments, and what they hid this session.
+        // What the last person's account said about videos, comments, and banked Shorts.
         Dismissed.clear()
         CommentFeed.forget()
-        (context.applicationContext as SkipiiApplication).shorts.accountStates.clear()
+        (context.applicationContext as SkipiiApplication).shorts.resetForAccount("account switch")
         WidgetUpdater.update(context)
     }
 

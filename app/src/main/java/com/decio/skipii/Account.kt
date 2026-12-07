@@ -242,7 +242,7 @@ object Account {
     fun copySession(context: Context, fromId: String, toId: String, channel: YouTubeChannel) {
         val from = SecureStore(context, People.fileFor(fromId, "account"))
         val to = SecureStore(context, People.fileFor(toId, "account"))
-        listOf(KEY_COOKIES, KEY_CLIENT_VERSION, KEY_VISITOR).forEach { to.put(it, from.get(it)) }
+        listOf(KEY_COOKIES, KEY_CLIENT_VERSION, KEY_VISITOR, KEY_GL, KEY_CONFIG_AT).forEach { to.put(it, from.get(it)) }
         to.put(KEY_PAGE_ID, channel.pageId)
         to.put(KEY_AUTH_USER, channel.authUser.toString())
         to.put(KEY_NAME, channel.name); to.put(KEY_HANDLE, channel.handle); to.put(KEY_AVATAR, channel.photo)
@@ -260,6 +260,7 @@ object Account {
         People.noteAccount(null)
         // The bells are the account's; signed out there are none (and no new-video notifications).
         Bells.clear()
+        SearchHistory.clearRemote()
         android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
     }
 
@@ -274,6 +275,8 @@ object Account {
     internal const val KEY_COOKIES = "cookies"
     internal const val KEY_CLIENT_VERSION = "client_version"
     internal const val KEY_VISITOR = "visitor"
+    internal const val KEY_GL = "gl"
+    internal const val KEY_CONFIG_AT = "config_at"
     internal const val KEY_PAGE_ID = "page_id"
     internal const val KEY_AUTH_USER = "auth_user"
     private const val KEY_GOOGLE = "google_account"
@@ -295,6 +298,15 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
     @Volatile
     var visitorData: String? = null
         private set
+    /** YouTube's region code for this session (e.g. "US", "IN", "DE"), read from ytcfg's GL. */
+    @Volatile
+    var gl: String? = null
+        private set
+    /** Epoch ms when [refreshClientConfig] last succeeded; 0 if never refreshed. */
+    @Volatile
+    var configRefreshedAt: Long = 0L
+        private set
+    private val refreshingConfig = java.util.concurrent.atomic.AtomicBoolean(false)
     /** The brand channel this session acts as (X-Goog-PageId); null = the Google account's own channel. */
     @Volatile
     var pageId: String? = null
@@ -308,8 +320,20 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
         store?.get(Account.KEY_COOKIES)?.let { parseCookieHeader(it, cookies) }
         store?.get(Account.KEY_CLIENT_VERSION)?.let { clientVersion = it }
         visitorData = store?.get(Account.KEY_VISITOR)
+        gl = store?.get(Account.KEY_GL)
+        configRefreshedAt = store?.get(Account.KEY_CONFIG_AT)?.toLongOrNull() ?: 0L
         pageId = store?.get(Account.KEY_PAGE_ID)
         authUser = store?.get(Account.KEY_AUTH_USER)?.toIntOrNull() ?: 0
+    }
+
+    /** Region code for InnerTube (`gl`): YouTube's own ytcfg GL if known, else the device's country, else "US". */
+    internal fun effectiveGl(): String = gl ?: deviceCountry()
+
+    internal fun noteVisitorData(value: String?) {
+        val v = value?.trim()?.ifBlank { null } ?: return
+        if (v == visitorData) return
+        visitorData = v
+        store?.put(Account.KEY_VISITOR, v)
     }
 
     internal fun useIdentity(pageId: String?, authUser: Int) {
@@ -339,26 +363,52 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
         synchronized(cookies) { cookies.clear() }
         clientVersion = Account.FALLBACK_CLIENT_VERSION
         visitorData = null
+        gl = null
+        configRefreshedAt = 0L
         pageId = null
         authUser = 0
         store?.clear()
     }
 
-    /** youtube.com embeds the current web client version; requests with a stale one get odd results. */
-    internal fun refreshClientConfig() {
-        runCatching {
-            val request = Request.Builder().url("https://www.youtube.com/?hl=en")
-                .header("User-Agent", Net.USER_AGENT)
-                .header("Cookie", cookieHeader())
-                .build()
-            Net.client.newCall(request).execute().use { r ->
-                absorbSetCookies(r.headers("Set-Cookie"))
-                val html = r.body?.string().orEmpty()
-                Regex("\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { clientVersion = it }
+    /**
+     * Fetches youtube.com's current web client version, region (`GL`), and visitor id; requests with stale
+     * config get degraded results. Returns whether YouTube treated the session as logged in, or null on error.
+     */
+    internal fun refreshClientConfig(): Boolean? = runCatching {
+        val hasCookies = synchronized(cookies) { cookies.isNotEmpty() }
+        val request = Request.Builder().url("https://www.youtube.com/?hl=en")
+            .header("User-Agent", Net.USER_AGENT)
+            .apply { if (hasCookies) header("Cookie", cookieHeader()) }
+            .build()
+        var loggedIn: Boolean? = null
+        Net.client.newCall(request).execute().use { r ->
+            if (hasCookies) absorbSetCookies(r.headers("Set-Cookie"))
+            val html = r.body?.string().orEmpty()
+            Regex("\"LOGGED_IN\":(true|false)").find(html)?.groupValues?.get(1)?.let { loggedIn = it == "true" }
+            Regex("\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { clientVersion = it }
+            Regex("\"GL\":\"([A-Z]{2})\"").find(html)?.groupValues?.get(1)?.let { gl = it }
+            // Never overwrite a signed-in visitorData with a logged-out one.
+            if (!hasCookies || loggedIn != false || visitorData == null) {
                 Regex("\"VISITOR_DATA\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { visitorData = it }
             }
-            store?.put(Account.KEY_CLIENT_VERSION, clientVersion)
-            store?.put(Account.KEY_VISITOR, visitorData)
+        }
+        configRefreshedAt = System.currentTimeMillis()
+        store?.put(Account.KEY_CLIENT_VERSION, clientVersion)
+        store?.put(Account.KEY_VISITOR, visitorData)
+        store?.put(Account.KEY_GL, gl)
+        store?.put(Account.KEY_CONFIG_AT, configRefreshedAt.toString())
+        loggedIn
+    }.getOrNull()
+
+    /** Refreshes clientVersion / GL / visitorData if missing or older than 24 h (at most one in flight). */
+    internal fun refreshClientConfigIfDue() {
+        val now = System.currentTimeMillis()
+        val stale = gl == null || clientVersion == Account.FALLBACK_CLIENT_VERSION || (now - configRefreshedAt) > CONFIG_TTL_MS
+        if (!stale || !refreshingConfig.compareAndSet(false, true)) return
+        try {
+            refreshClientConfig()
+        } finally {
+            refreshingConfig.set(false)
         }
     }
 
@@ -382,7 +432,7 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
         }
     }
 
-    /** Merges rotated cookies from a response (Google refreshes __Secure-*PSIDTS regularly). */
+    /** Merges rotated cookies from a response (Google refreshes __Secure-*PSIDTS regularly); removes cleared/expired ones. */
     internal fun absorbSetCookies(setCookies: List<String>) {
         if (setCookies.isEmpty()) return
         var changed = false
@@ -390,14 +440,39 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
             // A jar signed out meanwhile stays signed out: a late answer doesn't bring the session back.
             if (cookies.isEmpty()) return
             setCookies.forEach { header ->
-                val pair = header.substringBefore(';')
+                val parts = header.split(';')
+                val pair = parts.firstOrNull().orEmpty()
                 val name = pair.substringBefore('=').trim()
                 val value = pair.substringAfter('=', "").trim()
                 if (name.isEmpty()) return@forEach
-                if (cookies[name] != value) { cookies[name] = value; changed = true }
+                val expired = value.isEmpty() || isExpiredCookie(parts.drop(1))
+                if (expired) {
+                    if (cookies.remove(name) != null) changed = true
+                } else if (cookies[name] != value) {
+                    cookies[name] = value
+                    changed = true
+                }
             }
         }
         if (changed) persistCookies()
+    }
+
+    private fun isExpiredCookie(attrs: List<String>): Boolean {
+        for (raw in attrs) {
+            val attr = raw.trim()
+            val eq = attr.indexOf('=')
+            if (eq <= 0) continue
+            val k = attr.substring(0, eq).trim().lowercase(java.util.Locale.US)
+            val v = attr.substring(eq + 1).trim()
+            if (k == "max-age") {
+                val secs = v.toLongOrNull()
+                if (secs != null && secs <= 0L) return true
+            } else if (k == "expires") {
+                val year = Regex("\\b(\\d{4})\\b").find(v)?.groupValues?.get(1)?.toIntOrNull()
+                if (year != null && year < 2000) return true
+            }
+        }
+        return false
     }
 
     private fun persistCookies() = store?.put(Account.KEY_COOKIES, cookieHeader())
@@ -406,6 +481,18 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
         header.split(';').forEach { part ->
             val name = part.substringBefore('=').trim()
             if (name.isNotEmpty()) into[name] = part.substringAfter('=', "").trim()
+        }
+    }
+
+    companion object {
+        private const val CONFIG_TTL_MS = 24L * 60 * 60 * 1000
+
+        /** Two-letter ISO country code from the device locale, or "US" when unavailable. */
+        internal fun deviceCountry(): String {
+            val code = runCatching { AppLanguage.phoneLocale.country }.getOrNull()?.ifBlank { null }
+                ?: java.util.Locale.getDefault().country
+            val upper = code.uppercase(java.util.Locale.US)
+            return if (upper.length == 2 && upper.all { it in 'A'..'Z' }) upper else "US"
         }
     }
 }
@@ -420,8 +507,14 @@ object InnerTube {
     private val JSON_TYPE = "application/json".toMediaType()
 
     /** Signed in when there's a session, otherwise anonymous (public pages like channels). */
-    internal fun postAny(endpoint: String, body: JSONObject): JSONObject =
-        if (Account.signedIn) post(endpoint, body) else post(endpoint, body, anonymous = true)
+    internal fun postAny(
+        endpoint: String,
+        body: JSONObject,
+        jar: AccountJar = Account.jar,
+        gl: String? = null,
+    ): JSONObject =
+        if (Account.signedIn && jar.has("SAPISID")) post(endpoint, body, jar = jar, gl = gl)
+        else post(endpoint, body, anonymous = true, jar = jar, gl = gl)
 
     internal fun post(
         endpoint: String,
@@ -429,9 +522,22 @@ object InnerTube {
         anonymous: Boolean = false,
         jar: AccountJar = Account.jar,
         hl: String = "en",
+        gl: String? = null,
+    ): JSONObject = postOnce(endpoint, body, anonymous, jar, hl, gl, retried = false)
+
+    private fun postOnce(
+        endpoint: String,
+        body: JSONObject,
+        anonymous: Boolean,
+        jar: AccountJar,
+        hl: String,
+        gl: String?,
+        retried: Boolean,
     ): JSONObject {
         // One person's session throughout, even if people switch while this is on its way (People.kt).
         val auth = if (anonymous) null else jar.authorization() ?: throw NotSignedInException()
+        val region = gl ?: if (auth != null) jar.effectiveGl() else AccountJar.deviceCountry()
+        val visitor = if (auth != null) jar.visitorData else null
         body.put(
             "context",
             JSONObject().put(
@@ -440,8 +546,8 @@ object InnerTube {
                     .put("clientName", "WEB")
                     .put("clientVersion", jar.clientVersion)
                     .put("hl", hl)
-                    .put("gl", "US")
-                    .apply { jar.visitorData?.let { put("visitorData", it) } },
+                    .put("gl", region)
+                    .apply { visitor?.let { put("visitorData", it) } },
             ).apply {
                 // A brand channel: the request is on its behalf (with X-Goog-PageId below, as youtube.com does).
                 if (auth != null) jar.pageId?.let { put("user", JSONObject().put("onBehalfOfUser", it)) }
@@ -457,14 +563,47 @@ object InnerTube {
             .header("Referer", Account.ORIGIN + "/")
             .header("X-Youtube-Client-Name", "1")
             .header("X-Youtube-Client-Version", jar.clientVersion)
-            .apply { jar.visitorData?.let { header("X-Goog-Visitor-Id", it) } }
+            .apply { visitor?.let { header("X-Goog-Visitor-Id", it) } }
             .build()
         Net.client.newCall(request).execute().use { r ->
             if (auth != null) jar.absorbSetCookies(r.headers("Set-Cookie"))
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw YouTubeRefusedException(r.code)
-            return JSONObject(text)
+            val json = JSONObject(text)
+            if (auth != null) {
+                if (isLoggedOutResponse(json)) {
+                    AppLog.w("Skipii", "innertube: $endpoint returned loggedOut on a signed-in request${if (retried) " (after retry)" else ""}")
+                    if (!retried && jar.refreshClientConfig() == true) {
+                        return postOnce(endpoint, body, anonymous, jar, hl, gl, retried = true)
+                    }
+                    throw YouTubeRefusedException(401)
+                }
+                json.optJSONObject("responseContext")?.optString("visitorData")?.let { jar.noteVisitorData(it) }
+            }
+            return json
         }
+    }
+
+    /**
+     * True when YouTube answered a signed-in InnerTube request as a logged-out visitor (HTTP 200 with
+     * `mainAppWebResponseContext.loggedOut = true` or `logged_in` / `yt_li` = `"0"`). Without this check,
+     * an expired session silently returns a generic/empty Home feed instead of prompting sign-in.
+     */
+    internal fun isLoggedOutResponse(root: JSONObject): Boolean {
+        val rc = root.optJSONObject("responseContext") ?: return false
+        if (rc.optJSONObject("mainAppWebResponseContext")?.optBoolean("loggedOut", false) == true) return true
+        val services = rc.optJSONArray("serviceTrackingParams") ?: return false
+        for (i in 0 until services.length()) {
+            val svc = services.optJSONObject(i) ?: continue
+            val params = svc.optJSONArray("params") ?: continue
+            for (j in 0 until params.length()) {
+                val p = params.optJSONObject(j) ?: continue
+                val k = p.optString("key")
+                val v = p.optString("value")
+                if ((k == "logged_in" || k == "yt_li") && v == "0") return true
+            }
+        }
+        return false
     }
 
     // ── Reads ──────────────────────────────────────────────────────────────────
@@ -484,12 +623,12 @@ object InnerTube {
      * stay in English (`hl=en`) so parsers and filters keep working.
      */
     suspend fun home(next: String? = null): FeedPage = withContext(Dispatchers.IO) {
-        if (next != null) return@withContext parseFeed(post("browse", JSONObject().put("continuation", next)))
+        if (next != null) return@withContext parseHomeFeed(post("browse", JSONObject().put("continuation", next)))
         val jar = Account.jar
         val hl = runCatching { AppLanguage.youtubeHl }.getOrDefault("en")
         if (hl == "en") {
             val root = post("browse", JSONObject().put("browseId", "FEwhat_to_watch"), jar = jar)
-            return@withContext parseFeed(root).copy(chips = parseHomeChips(root))
+            return@withContext parseHomeFeed(root).copy(chips = parseHomeChips(root))
         }
         coroutineScope {
             val enJob = async { post("browse", JSONObject().put("browseId", "FEwhat_to_watch"), jar = jar) }
@@ -500,7 +639,7 @@ object InnerTube {
             }
             val enRoot = enJob.await()
             val localRoot = localJob.await()
-            val page = parseFeed(enRoot)
+            val page = parseHomeFeed(enRoot)
             val chips = if (localRoot != null) localizedHomeChips(enRoot, localRoot) else parseHomeChips(enRoot)
             page.copy(chips = chips)
         }
@@ -678,6 +817,110 @@ object InnerTube {
         }
         out.values.toList()
     }
+
+    /** A search history entry synced from the Google account, with its optional delete path (`/complete/deleteitems?...`). */
+    data class RemoteSearchEntry(val query: String, val deleteUrl: String?)
+
+    /** Personalized YouTube autocomplete answer: past account searches ([history]) and general [suggestions]. */
+    data class SearchSuggestResult(val history: List<RemoteSearchEntry>, val suggestions: List<String>)
+
+    /**
+     * YouTube's autocomplete & personalized search history (`www.youtube.com/complete/search`).
+     * Signed in with an empty [query], returns the account's recent search history; with a typed query,
+     * returns matching account history plus live suggestions.
+     */
+    suspend fun searchSuggestions(query: String, jar: AccountJar = Account.jar): SearchSuggestResult = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val gl = if (Account.signedIn) jar.effectiveGl() else AccountJar.deviceCountry()
+        val url = "${Account.ORIGIN}/complete/search?client=youtube&ds=yt&gs_ri=youtube&xhr=t&hl=en&gl=$gl&q=$encoded"
+        val auth = if (Account.signedIn) jar.authorization() else null
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", Net.USER_AGENT)
+            .header("Origin", Account.ORIGIN)
+            .header("Referer", Account.ORIGIN + "/")
+            .apply {
+                if (auth != null) {
+                    header("Cookie", jar.cookieHeader())
+                    header("Authorization", auth)
+                    jar.identify(this)
+                }
+            }
+            .build()
+        Net.client.newCall(request).execute().use { r ->
+            if (auth != null) jar.absorbSetCookies(r.headers("Set-Cookie"))
+            if (!r.isSuccessful) throw YouTubeRefusedException(r.code)
+            parseCompleteSearch(r.body?.string().orEmpty())
+        }
+    }
+
+    /** Deletes one synced search history entry from the Google account using its `du` path from [searchSuggestions]. */
+    suspend fun deleteSearchHistoryItem(deleteUrl: String, jar: AccountJar = Account.jar) = withContext(Dispatchers.IO) {
+        val auth = jar.authorization() ?: return@withContext
+        val fullUrl = when {
+            deleteUrl.startsWith("https://") -> {
+                val host = runCatching { java.net.URI(deleteUrl).host?.lowercase() }.getOrNull().orEmpty()
+                if (host != "www.youtube.com" && host != "youtube.com" && !host.endsWith(".youtube.com") && !host.endsWith(".google.com")) return@withContext
+                deleteUrl
+            }
+            deleteUrl.startsWith("/") -> "${Account.ORIGIN}$deleteUrl"
+            else -> "${Account.ORIGIN}/$deleteUrl"
+        }
+        val request = Request.Builder()
+            .url(fullUrl)
+            .header("User-Agent", Net.USER_AGENT)
+            .header("Cookie", jar.cookieHeader())
+            .header("Authorization", auth)
+            .header("Origin", Account.ORIGIN)
+            .header("Referer", Account.ORIGIN + "/")
+            .apply { jar.identify(this) }
+            .build()
+        Net.client.newCall(request).execute().use { r ->
+            jar.absorbSetCookies(r.headers("Set-Cookie"))
+        }
+    }
+
+    /**
+     * Parses `complete/search` JSON (or JSONP / XSSI-prefixed): `[query, [[text, type, subtypes?, meta?], ...], ...]`.
+     * Personalized history items carry type 35, subtype 131/143, or a delete URL (`meta.du`).
+     */
+    internal fun parseCompleteSearch(raw: String): SearchSuggestResult {
+        var text = raw.trim()
+        if (text.startsWith(")]}'")) text = text.substringAfter('\n').trim()
+        if (text.startsWith("window.") && text.endsWith(")")) {
+            val open = text.indexOf('(')
+            if (open >= 0) text = text.substring(open + 1, text.length - 1).trim()
+        }
+        if (!text.startsWith("[")) return SearchSuggestResult(emptyList(), emptyList())
+        val root = runCatching { JSONArray(text) }.getOrNull() ?: return SearchSuggestResult(emptyList(), emptyList())
+        val items = root.optJSONArray(1) ?: return SearchSuggestResult(emptyList(), emptyList())
+        val history = ArrayList<RemoteSearchEntry>()
+        val suggestions = ArrayList<String>()
+        val seenHistory = HashSet<String>()
+        val seenSuggest = HashSet<String>()
+        for (i in 0 until items.length()) {
+            val entry = items.opt(i)
+            val arr = entry as? JSONArray
+            val rawQuery = (arr?.optString(0) ?: entry as? String)?.replace(HTML_TAG, "")?.trim().orEmpty()
+            if (rawQuery.isEmpty()) continue
+            val key = rawQuery.lowercase()
+            val type = arr?.optInt(1, 0) ?: 0
+            val subtypes = arr?.optJSONArray(2)
+            val hasHistorySubtype = subtypes != null && (0 until subtypes.length()).any {
+                val code = subtypes.optInt(it, -1)
+                code == 131 || code == 143
+            }
+            val deleteUrl = arr?.optJSONObject(3)?.optString("du")?.ifBlank { null }
+            if (type == 35 || hasHistorySubtype || deleteUrl != null) {
+                if (seenHistory.add(key)) history += RemoteSearchEntry(rawQuery, deleteUrl)
+            } else {
+                if (seenSuggest.add(key)) suggestions += rawQuery
+            }
+        }
+        return SearchSuggestResult(history, suggestions)
+    }
+
+    private val HTML_TAG = Regex("<[^>]+>")
 
     /**
      * YouTube's web search (0.6.0): [query] with [filters] ([SearchFilters.params]), or the next page for
@@ -872,26 +1115,110 @@ object InnerTube {
     // ── Shorts ─────────────────────────────────────────────────────────────────
 
     /**
-     * One page of the Shorts feed; [token] null for the first. YouTube's Shorts feed is no browse
-     * page but the "reel sequence" that follows one short (reel/reel_watch_sequence, as on
-     * youtube.com/shorts). The first page starts from a seed: signed in, the first short on your
-     * Home (so the sequence is yours); else, or with none there, one from a public "shorts"
-     * search — the sequence then works anonymously (checked 2026-10-28). The seed plays first.
+     * One page of the Shorts feed; [token] null for the first. YouTube's Shorts tab opens with a
+     * seedless `reel/reel_item_watch` (`REEL_WATCH_INPUT_TYPE_SEEDLESS`), which returns the first
+     * personalized FYP Short (`replacementEndpoint.reelWatchEndpoint`) and YouTube's own signed
+     * `sequenceContinuation` token for `reel/reel_watch_sequence`. Both endpoints work signed in
+     * (personalized to the account / brand channel) and anonymously when signed out. If the
+     * seedless call fails or returns nothing, falls back to seeding from Home or a public search.
+     * Passing [seedId] starts a fresh sequence pivoted from that Short (used when a sequence ends
+     * or cycles over already-seen Shorts).
      */
-    suspend fun shorts(token: String? = null): FeedPage = withContext(Dispatchers.IO) {
-        if (token != null) return@withContext parseShorts(postAny("reel/reel_watch_sequence", JSONObject().put("sequenceParams", token)))
-        val seed = shortsSeed() ?: throw IOException("YouTube didn't offer any Shorts right now.")
-        val page = parseShorts(postAny("reel/reel_watch_sequence", JSONObject().put("sequenceParams", reelSequenceParams(seed))))
+    suspend fun shorts(token: String? = null, jar: AccountJar = Account.jar, seedId: String? = null): FeedPage = withContext(Dispatchers.IO) {
+        val gl = if (Account.signedIn && jar.has("SAPISID")) jar.effectiveGl() else AccountJar.deviceCountry()
+        if (token != null) {
+            return@withContext fetchShortsContinuation(token, jar, gl)
+        }
+        if (seedId != null) {
+            val pivoted = runCatching {
+                parseShorts(postAny("reel/reel_watch_sequence", JSONObject().put("sequenceParams", reelSequenceParams(seedId)), jar = jar, gl = gl))
+            }.onFailure { AppLog.w("Skipii", "shorts: pivot sequence for $seedId failed", it) }.getOrNull()
+            if (pivoted != null && (pivoted.videos.isNotEmpty() || pivoted.next != null)) {
+                return@withContext pivoted
+            }
+        }
+        val seedless = runCatching {
+            parseSeedlessShort(
+                postAny(
+                    "reel/reel_item_watch",
+                    JSONObject()
+                        .put("inputType", "REEL_WATCH_INPUT_TYPE_SEEDLESS")
+                        .put("disablePlayerResponse", true),
+                    jar = jar,
+                    gl = gl,
+                ),
+            )
+        }.onFailure { AppLog.w("Skipii", "shorts: seedless reel_item_watch failed, falling back", it) }.getOrNull()
+        if (seedless != null) {
+            val (first, seqToken) = seedless
+            if (seqToken != null) {
+                val page = runCatching { fetchShortsContinuation(seqToken, jar, gl) }
+                    .onFailure { AppLog.w("Skipii", "shorts: seedless sequence failed", it) }
+                    .getOrNull()
+                if (page != null && (page.videos.isNotEmpty() || page.next != null)) {
+                    val list = if (first != null) listOf(first) + page.videos.filter { it.id != first.id } else page.videos
+                    if (list.isNotEmpty()) return@withContext page.copy(videos = list)
+                }
+            }
+            if (first != null) {
+                val page = runCatching {
+                    parseShorts(postAny("reel/reel_watch_sequence", JSONObject().put("sequenceParams", reelSequenceParams(first.id)), jar = jar, gl = gl))
+                }.onFailure { AppLog.w("Skipii", "shorts: seeded sequence for ${first.id} failed", it) }.getOrNull()
+                if (page != null && (page.videos.isNotEmpty() || page.next != null)) {
+                    return@withContext page.copy(videos = listOf(first) + page.videos.filter { it.id != first.id })
+                }
+            }
+        }
+        val seed = shortsSeed(jar, gl) ?: throw IOException("YouTube didn't offer any Shorts right now.")
+        val page = parseShorts(postAny("reel/reel_watch_sequence", JSONObject().put("sequenceParams", reelSequenceParams(seed)), jar = jar, gl = gl))
         page.copy(videos = listOf(shortItem(seed, null)) + page.videos.filter { it.id != seed })
     }
 
-    private fun shortsSeed(): String? {
-        if (Account.signedIn) {
-            runCatching { reelIds(post("browse", JSONObject().put("browseId", "FEwhat_to_watch"))).firstOrNull() }
+    /**
+     * Fetches the next page of a Shorts sequence. YouTube's `sequenceContinuation` (from seedless
+     * `reel/reel_item_watch`) and `continuationEndpoint.continuationCommand.token` (from
+     * `reel/reel_watch_sequence`, `CONTINUATION_REQUEST_TYPE_REEL_WATCH_SEQUENCE`) are `continuation`
+     * tokens; falls back to `sequenceParams` if `continuation` fails or returns nothing.
+     */
+    private fun fetchShortsContinuation(token: String, jar: AccountJar, gl: String): FeedPage {
+        val byContinuation = runCatching {
+            parseShorts(postAny("reel/reel_watch_sequence", JSONObject().put("continuation", token), jar = jar, gl = gl))
+        }
+        val contPage = byContinuation.getOrNull()
+        if (contPage != null && (contPage.videos.isNotEmpty() || contPage.next != null)) {
+            return contPage
+        }
+        val bySequenceParams = runCatching {
+            parseShorts(postAny("reel/reel_watch_sequence", JSONObject().put("sequenceParams", token), jar = jar, gl = gl))
+        }
+        val seqPage = bySequenceParams.getOrNull()
+        if (seqPage != null && (seqPage.videos.isNotEmpty() || seqPage.next != null)) {
+            return seqPage
+        }
+        return contPage ?: seqPage
+            ?: throw (byContinuation.exceptionOrNull() ?: bySequenceParams.exceptionOrNull() ?: IOException("Empty Shorts sequence"))
+    }
+
+    /**
+     * Reads a seedless `reel/reel_item_watch` response: the first Short (`replacementEndpoint.reelWatchEndpoint`)
+     * and YouTube's server-generated `sequenceContinuation` token for the rest of the FYP feed.
+     */
+    internal fun parseSeedlessShort(root: JSONObject): Pair<VideoItem?, String?> {
+        val reel = root.optJSONObject("replacementEndpoint")?.optJSONObject("reelWatchEndpoint")
+        val id = reel?.optString("videoId")?.takeIf { it.length == 11 }
+        val frame = reel?.optJSONObject("thumbnail")?.collectStrings("url")?.firstOrNull()?.let(::absoluteUrl)
+        val first = id?.let { shortItem(it, frame) }
+        val continuation = root.optString("sequenceContinuation").ifBlank { null }
+        return first to continuation
+    }
+
+    private fun shortsSeed(jar: AccountJar, gl: String): String? {
+        if (Account.signedIn && jar.has("SAPISID")) {
+            runCatching { reelIds(post("browse", JSONObject().put("browseId", "FEwhat_to_watch"), jar = jar, gl = gl)).take(10).randomOrNull() }
                 .getOrNull()?.let { return it }
         }
-        // A different public short each time, so the generic feed doesn't always start the same way.
-        return reelIds(postAny("search", JSONObject().put("query", "shorts"))).take(10).randomOrNull()
+        // A different public short each time, so the generic fallback doesn't always start the same way.
+        return reelIds(postAny("search", JSONObject().put("query", "shorts"), jar = jar, gl = gl)).take(10).randomOrNull()
     }
 
     /** Every short a response links to (Home's Shorts shelf, search results), in order. */
@@ -922,10 +1249,11 @@ object InnerTube {
         for (i in 0 until (entries?.length() ?: 0)) {
             val reel = entries?.optJSONObject(i)?.optJSONObject("command")?.optJSONObject("reelWatchEndpoint") ?: continue
             val id = reel.optString("videoId").takeIf { it.length == 11 } ?: continue
-            val frame = reel.optJSONObject("thumbnail")?.collectStrings("url")?.firstOrNull()
+            val frame = reel.optJSONObject("thumbnail")?.collectStrings("url")?.firstOrNull()?.let(::absoluteUrl)
             videos.putIfAbsent(id, shortItem(id, frame))
         }
         val next = root.optJSONObject("continuationEndpoint")?.optJSONObject("continuationCommand")?.optString("token")?.ifBlank { null }
+            ?: root.optString("continuation").ifBlank { null }
         return FeedPage(videos.values.toList(), next)
     }
 
@@ -1050,7 +1378,7 @@ object InnerTube {
             append("&state=").append(if (playing) "playing" else "paused")
             append("&rt=").append(rt).append("&rtn=").append(rt).append("&rti=").append(elapsedSec.toInt())
             append("&lact=").append(Random.nextInt(800, 4000))
-            append("&volume=100&muted=0&fs=0&hl=en_US&cr=US&c=WEB&cver=").append(session.jar.clientVersion)
+            append("&volume=100&muted=0&fs=0&hl=en_US&cr=").append(session.jar.effectiveGl()).append("&c=WEB&cver=").append(session.jar.clientVersion)
             if (final) append("&final=1")
         }
         ping(session.watchtimeUrl, query, session.jar)
@@ -1073,14 +1401,37 @@ object InnerTube {
 
     // ── Parsing ────────────────────────────────────────────────────────────────
 
+    private val AD_CONTAINERS = setOf(
+        "adSlotRenderer",
+        "inFeedAdLayoutRenderer",
+        "promotedSparklesWebRenderer",
+        "displayAdRenderer",
+    )
+
+    /**
+     * Containers skipped on Home (`FEwhat_to_watch`): injected horizontal shelves (`richSectionRenderer` /
+     * `richShelfRenderer` — Breaking news, Top news, Elections, Trending, Featured, Playables, Shorts) and
+     * ad slots. Flattening those shelves into the vertical list flooded Home with unrelated news videos (#52 / #97).
+     */
+    private val HOME_SKIPPED_CONTAINERS = AD_CONTAINERS + setOf(
+        "richSectionRenderer",
+        "richShelfRenderer",
+        "brandVideoShelfRenderer",
+    )
+
+    /** Home feed (`FEwhat_to_watch` and its continuations): personalized recommendations only, no editorial/news shelves or ads. */
+    internal fun parseHomeFeed(root: JSONObject): FeedPage = parseFeedSkipping(root, HOME_SKIPPED_CONTAINERS)
+
     /**
      * Pulls every video out of a browse response, whichever renderer YouTube used:
-     * the classic videoRenderer family or the newer lockupViewModel. Shorts are skipped.
+     * the classic videoRenderer family or the newer lockupViewModel. Shorts and ads are skipped.
      */
-    internal fun parseFeed(root: JSONObject): FeedPage {
+    internal fun parseFeed(root: JSONObject): FeedPage = parseFeedSkipping(root, AD_CONTAINERS)
+
+    private fun parseFeedSkipping(root: JSONObject, skip: Set<String>): FeedPage {
         val videos = LinkedHashMap<String, VideoItem>()
         var next: String? = null
-        root.walk { key, obj ->
+        root.walkSkipping(skip) { key, obj ->
             when (key) {
                 // Members-only videos can't be played (anonymous extraction) and full movies/TV aren't
                 // wanted (Derek), so neither is ever shown; live and scheduled streams only while
@@ -1474,6 +1825,7 @@ object InnerTube {
         val avatar = o.optJSONObject("channelThumbnailSupportedRenderers")
             ?.optJSONObject("channelThumbnailWithLinkRenderer")?.thumbnails()?.lastOrNull()
             ?: o.optJSONObject("channelThumbnail")?.thumbnails()?.lastOrNull()
+        val durationSec = if (live) 0L else parseDuration(duration)
         return VideoItem(
             id = id,
             title = o.text("title") ?: return null,
@@ -1481,13 +1833,14 @@ object InnerTube {
             channelUrl = channelId?.takeIf { it.startsWith("UC") }?.let { "https://www.youtube.com/channel/$it" },
             thumbnail = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             avatar = avatar?.let(::absoluteUrl),
-            durationSec = if (live) 0 else parseDuration(duration),
+            durationSec = durationSec,
             views = parseViews(o.text("viewCountText") ?: o.text("shortViewCountText") ?: infoRuns.firstOrNull { it.contains("view") || it.contains("watching") || it.contains("waiting") }),
             uploaded = if (live) null else o.text("publishedTimeText") ?: infoRuns.firstOrNull { it.contains("ago") },
             feedback = feedbackOf(o),
             live = live && !upcoming,
             upcoming = upcoming,
             startsAt = o.optJSONObject("upcomingEventData")?.optString("startTime")?.toLongOrNull() ?: 0L,
+            resumeSec = if (live) 0L else resumeSecOf(o, id, durationSec),
         )
     }
 
@@ -1510,6 +1863,7 @@ object InnerTube {
         // A live card says "8.5K watching" (or "… watching now"), a scheduled one "11 waiting" (and maybe "Scheduled for …").
         // A count is a number then the word, so a channel called "The View" or "Birdwatching" stays the channel (Neon).
         fun isCount(p: String) = COUNT_PART.containsMatchIn(p.trim())
+        val durationSec = if (live) 0L else parseDuration(duration)
         return VideoItem(
             id = id,
             title = title,
@@ -1517,13 +1871,52 @@ object InnerTube {
             channelUrl = o.collectStrings("browseId").firstOrNull { it.startsWith("UC") }?.let { "https://www.youtube.com/channel/$it" },
             thumbnail = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             avatar = avatar?.let(::absoluteUrl),
-            durationSec = if (live) 0 else parseDuration(duration),
+            durationSec = durationSec,
             views = parseViews(parts.firstOrNull { isCount(it) }),
             uploaded = if (live) null else parts.firstOrNull { it.contains("ago") },
             feedback = feedbackOf(o),
             live = live && !upcoming,
             upcoming = upcoming,
+            resumeSec = if (live) 0L else resumeSecOf(o, id, durationSec),
         )
+    }
+
+    /**
+     * Where YouTube says video [id] was left off (seconds), or 0 if unwatched / near either end / finished.
+     * Prefers `watchEndpoint.startTimeSeconds` (exact, on History and partially watched cards), else
+     * `thumbnailOverlayResumePlaybackRenderer.percentDurationWatched` or `thumbnailOverlayProgressBarViewModel`.
+     */
+    internal fun resumeSecOf(o: JSONObject, id: String, durationSec: Long): Long {
+        var startSec = 0L
+        var percent = 0
+        o.walk { key, obj ->
+            when (key) {
+                "watchEndpoint" -> {
+                    val target = obj.optString("videoId")
+                    if (target.isEmpty() || target == id) {
+                        val s = obj.optLong("startTimeSeconds", 0L)
+                        if (s > 0L && startSec == 0L) startSec = s
+                    }
+                }
+                "thumbnailOverlayResumePlaybackRenderer" -> {
+                    val p = obj.optInt("percentDurationWatched", 0)
+                    if (p > 0 && percent == 0) percent = p
+                }
+                "thumbnailOverlayProgressBarViewModel" -> {
+                    val p = obj.optInt("startPercent", 0).takeIf { it > 0 } ?: obj.optInt("percentDurationWatched", 0)
+                    if (p > 0 && percent == 0) percent = p
+                }
+            }
+        }
+        if (percent >= 95) return 0L
+        val sec = when {
+            startSec > 0L -> startSec
+            percent in 1..94 && durationSec > 0L -> (durationSec * percent) / 100L
+            else -> 0L
+        }
+        if (sec < 10L) return 0L
+        if (durationSec > 0L && sec > durationSec - 10L) return 0L
+        return sec
     }
 
     /**
@@ -1616,6 +2009,28 @@ private fun JSONArray.walkArray(visit: (key: String, obj: JSONObject) -> Unit) {
         when (val v = opt(i)) {
             is JSONObject -> v.walk(visit)
             is JSONArray -> v.walkArray(visit)
+        }
+    }
+}
+
+/** Depth-first visit of every object-valued key, without descending into any key in [skip]. */
+internal fun JSONObject.walkSkipping(skip: Set<String>, visit: (key: String, obj: JSONObject) -> Unit) {
+    val keys = keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        if (k in skip) continue
+        when (val v = opt(k)) {
+            is JSONObject -> { visit(k, v); v.walkSkipping(skip, visit) }
+            is JSONArray -> v.walkArraySkipping(skip, visit)
+        }
+    }
+}
+
+private fun JSONArray.walkArraySkipping(skip: Set<String>, visit: (key: String, obj: JSONObject) -> Unit) {
+    for (i in 0 until length()) {
+        when (val v = opt(i)) {
+            is JSONObject -> v.walkSkipping(skip, visit)
+            is JSONArray -> v.walkArraySkipping(skip, visit)
         }
     }
 }

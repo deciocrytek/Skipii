@@ -42,19 +42,34 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -140,6 +155,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -162,12 +179,12 @@ import androidx.compose.animation.core.Animatable
 // comes back when it's left. Entering it turns the tab bar into a dark frosted-glass bar —
 // ‹ on its own, then Like · Comments · Share · channel (tap to subscribe) — Derek's mockup.
 
-/** The glass bar: 50 dp tall, ‹ 50 + 8 + the pill 236, centred; its bottom is the tab bar's. */
+/** The glass bar: 50 dp tall, ‹ 50 + 8 + the pill 270 (= NavWidth 328), centred; its bottom is the tab bar's. */
 internal val GlassHeight = 50.dp
 private val BackWidth = 50.dp
 private val GlassGap = 8.dp
-private val PillWidth = 236.dp
-/** The pill's four buttons spread over it minus this much at each rounded end. */
+private val PillWidth = 270.dp
+/** The pill's five buttons spread over it minus this much at each rounded end. */
 private val PillInset = 6.dp
 /** The tab bar's left end that becomes ‹ (its first slot). */
 private val BackFrom = 62.dp
@@ -203,8 +220,8 @@ private const val ShortBufferMs = 180_000
  * current one was complete meant a swipe usually found nothing loaded — 2–3.5 s to start).
  */
 private const val PreviewMs = 5_000L
-/** The short on screen keeps at least this much loaded ahead before a waiting short may load. */
-private const val LeadMs = 5_000L
+/** The short on screen keeps at least this much loaded ahead before a waiting short starts network preview. */
+private const val LeadMs = 1_500L
 /** How many shorts' links (extractions, 2–3.5 s each) are fetched at once, nearest first. */
 private const val LinkFetches = 3
 /** Links are kept ready this far ahead (and one behind). */
@@ -265,15 +282,128 @@ object ShortsSetting {
  */
 class ShortsList(val items: List<VideoItem>, val start: Int, val next: String? = null, val more: (suspend (String) -> FeedPage)? = null)
 
+/** Frosted-glass menus rising above the Shorts glass bar (mutually exclusive). */
+enum class ShortsMenu { Channel, Options }
+
+/** Draggable slide-up panels over Shorts (mutually exclusive). */
+enum class ShortsPanel { Comments, Description }
+
+/** Modal bottom sheets over Shorts (mutually exclusive). */
+enum class ShortsSheet { Quality, Captions }
+
+/** Next pagination request for [ShortsState.loadMore] (pure decision logic, unit-tested). */
+internal sealed interface ShortsPageRequest {
+    data object None : ShortsPageRequest
+    data class Channel(val token: String) : ShortsPageRequest
+    data class Continuation(val token: String) : ShortsPageRequest
+    data class Fresh(val seedId: String?) : ShortsPageRequest
+}
+
+internal const val ShortsMaxStalePages = 2
+internal const val ShortsRetryBackoffMs = 4_000L
+private const val ShortsPrefetchBotCooldownMs = 30_000L
+private const val ShortsNetworkSettleMs = 1_500L
+
+/**
+ * Exponential pause for the background Shorts bank after YouTube answers with a bot check or rate
+ * limit: avoids hammering the same IP every 1.5 s (which keeps a Wi-Fi IP trapped in bot-check).
+ */
+internal fun shortsBotCheckBackoffMs(strikes: Int): Long = when {
+    strikes <= 0 -> 0L
+    strikes == 1 -> 60_000L
+    strikes == 2 -> 120_000L
+    strikes == 3 -> 300_000L
+    else -> 600_000L
+}
+
+internal fun isBotCheckOrRateLimit(t: Throwable): Boolean =
+    generateSequence(t) { it.cause.takeIf { c -> c !== it } }.any {
+        it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException ||
+            it is org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+    }
+
+internal fun isNetworkRetryable(t: Throwable): Boolean =
+    isBotCheckOrRateLimit(t) ||
+        generateSequence(t) { it.cause.takeIf { c -> c !== it } }.any { it is java.io.IOException }
+
+internal fun decideShortsPageRequest(
+    inList: Boolean,
+    hasListMore: Boolean,
+    next: String?,
+    stalePages: Int,
+    items: List<VideoItem>,
+    reseededFrom: Set<String>,
+): ShortsPageRequest {
+    if (inList) return if (next != null && hasListMore) ShortsPageRequest.Channel(next) else ShortsPageRequest.None
+    if (next != null) return ShortsPageRequest.Continuation(next)
+    val seedId = if (stalePages >= ShortsMaxStalePages) items.asReversed().firstOrNull { it.id !in reseededFrom }?.id else null
+    return ShortsPageRequest.Fresh(seedId)
+}
+
+internal data class ShortsPageMerge(
+    val items: List<VideoItem>,
+    val next: String?,
+    val stalePages: Int,
+    val shouldBackoff: Boolean,
+)
+
+internal fun mergeShortsPage(
+    current: List<VideoItem>,
+    page: FeedPage,
+    inList: Boolean,
+    stalePages: Int,
+): ShortsPageMerge {
+    val seen = current.mapTo(HashSet()) { it.id }
+    val added = page.videos.filter { seen.add(it.id) }
+    if (added.isNotEmpty()) {
+        return ShortsPageMerge(
+            items = current + added,
+            next = page.next,
+            stalePages = 0,
+            shouldBackoff = false,
+        )
+    }
+    if (inList) {
+        return ShortsPageMerge(current, page.next, stalePages, shouldBackoff = false)
+    }
+    val nextStale = stalePages + 1
+    // If a sequence keeps returning only Shorts already in the feed, drop its token so the next
+    // fetch pivots to a fresh sequence instead of stalling at the end of the pager.
+    val nextToken = if (nextStale >= ShortsMaxStalePages) null else page.next
+    return ShortsPageMerge(
+        items = current,
+        next = nextToken,
+        stalePages = nextStale,
+        shouldBackoff = nextStale >= ShortsMaxStalePages,
+    )
+}
+
 @Stable
 class ShortsState(context: Context, private val scope: CoroutineScope) {
     private val app = context.applicationContext
 
-    /** Shorts seen this session (on screen at least once): never banked, never offered again. */
+    /** Shorts seen this session (on screen at least once): never banked again on cold restarts. */
     private val viewed = HashSet<String>()
     private var bankJob: Job? = null
     private var bankingId: String? = null
     private val bankFailed = HashSet<String>()
+    private var bankCooldownUntil = 0L
+    private var bankBotStrikes = 0
+    private var prefetchCooldownUntil = 0L
+    private var networkCameBack = false
+    /** URLs currently being downloaded by the bank or preview prefetch (protected from cleanup). */
+    @Volatile
+    private var bankInFlightUrls: Set<String> = emptySet()
+    @Volatile
+    private var previewInFlightUrls: Set<String> = emptySet()
+    private var previewJob: Job? = null
+    private var previewingId: String? = null
+    private val previewDone = HashSet<String>()
+    private var qualityJob: Job? = null
+    /** Tracks precomputed off-main for (videoId, targetHeight), so prepare() never parses XML on Main. */
+    private val preparedTracks = HashMap<Pair<String, Int?>, ShortsBank.PreparedTracks>()
+    /** Legacy banked entries loaded without description / qualities / captions: enriched lazily on demand. */
+    private val stubIds = HashSet<String>()
     /** The app's own video is waiting on the network (set by the shell); the bank holds off then. */
     var mainBusy: () -> Boolean = { false }
 
@@ -289,33 +419,53 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         private set
     private var next: String? = null
     private var pageJob: Job? = null
+    private var pageSeq = 0
     private var moreFailedAt = 0L
+    private var stalePages = 0
+    private val reseededFrom = HashSet<String>()
 
-    /** The short on screen (the pager's settled page). */
+    /** The short on screen (the pager's current page). */
     var index by mutableIntStateOf(0)
         private set
     val current: VideoItem? get() = items.getOrNull(index)
 
     val details = mutableStateMapOf<String, VideoDetails>()
     val failed = mutableStateMapOf<String, String>()
+    /** Whether [failed]'s entry for a Short was YouTube's bot check (shows Open in YouTube + network hint). */
+    val failedBotCheck = mutableStateMapOf<String, Boolean>()
+    private val failedRetryOnNetwork = HashSet<String>()
     private val detailJobs = HashMap<String, Job>()
     /** Width / height of the frames actually decoded (better than the stream's numbers). */
     val aspects = mutableStateMapOf<String, Float>()
+    /** Decoded short-side height (e.g. 720, 1080) per Short id. */
+    val decodedHeights = mutableStateMapOf<String, Int>()
+    /** Non-null while lazily fetching full metadata for a legacy banked Short. */
+    var detailsLoadingFor by mutableStateOf<String?>(null)
+        private set
+    /** Active quality preference (null = Auto), kept reactive for the Shorts menu / sheet. */
+    var qualityHeight by mutableStateOf(QualityPreference.height)
+        private set
 
     // ── Account (signed in) ──
     val accountStates = mutableStateMapOf<String, VideoAccountState>()
     private val accountAsked = HashSet<String>()
-    private val watched = HashSet<String>()
+    private val watchReporter = ShortsWatchReporter(scope)
     /** Short notes ("Sign in to like Shorts."), shown by the app shell. */
     var onMessage: (String) -> Unit = {}
 
     val comments = CommentsState(scope)
-    var commentsOpen by mutableStateOf(false)
-    /** The channel button's card (Subscribe · Go to channel) is open. */
-    var channelMenu by mutableStateOf(false)
+    val captions = CaptionsState(scope) { currentPositionMs() }
+    var activeMenu by mutableStateOf<ShortsMenu?>(null)
+    var activePanel by mutableStateOf<ShortsPanel?>(null)
+    var activeSheet by mutableStateOf<ShortsSheet?>(null)
+    val commentsOpen get() = activePanel == ShortsPanel.Comments
+    val descriptionOpen get() = activePanel == ShortsPanel.Description
+    val channelMenu get() = activeMenu == ShortsMenu.Channel
+    val optionsMenu get() = activeMenu == ShortsMenu.Options
     /** A page (the channel) covers Shorts: the short waits, paused. */
     var covered by mutableStateOf(false)
     private var commentsFor: String? = null
+    private var captionsFor: String? = null
 
     // ── Playback ──
     private val pool = ArrayList<ShortPlayer>()
@@ -366,12 +516,107 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         val banked = ShortsBank.entries()
         if (banked.isNotEmpty()) {
             items = banked.map { it.item }
-            banked.forEach { details[it.item.id] = it.details() }
+            banked.forEach { e ->
+                details[e.item.id] = e.details()
+                if (!e.hasMetadata) stubIds.add(e.item.id)
+            }
             next = ShortsBank.next
             feedVersion++
         }
         // Shortly after the app opens (its own pages load first), then every 1.5 s for good.
         scope.launch { delay(3_000); while (isActive) { if (ShortsSetting.enabled) fillBank(); delay(1_500) } }
+        // Switching off Wi-Fi or reconnecting clears bot-check/offline blocks and retries automatically.
+        scope.launch {
+            Net.networkUps.drop(1).collectLatest {
+                delay(ShortsNetworkSettleMs)
+                onNetworkBack()
+            }
+        }
+    }
+
+    private fun onNetworkBack() {
+        bankCooldownUntil = 0L
+        bankBotStrikes = 0
+        prefetchCooldownUntil = 0L
+        bankFailed.clear()
+        val retryIds = failedRetryOnNetwork.toList()
+        failedRetryOnNetwork.clear()
+        retryIds.forEach { id ->
+            failed.remove(id)
+            failedBotCheck.remove(id)
+            StreamCache.invalidate(id)
+        }
+        if (retryIds.isEmpty()) return
+        if (active && foreground && !covered) {
+            networkCameBack = false
+            AppLog.i(TAG, "shorts: network back; retrying ${retryIds.size} failed short(s)")
+            poke()
+        } else {
+            networkCameBack = true
+        }
+    }
+
+    /**
+     * Sign-in, sign-out, brand channel change, or person / Guest switch: drop any Shorts and
+     * banked videos from the previous session so the new account immediately gets its own feed.
+     */
+    fun resetForAccount(reason: String = "account changed") {
+        watchReporter.finish()
+        bankJob?.cancel()
+        bankJob = null
+        bankingId = null
+        bankInFlightUrls = emptySet()
+        previewJob?.cancel()
+        previewJob = null
+        previewingId = null
+        previewInFlightUrls = emptySet()
+        previewDone.clear()
+        qualityJob?.cancel()
+        qualityJob = null
+        pageJob?.cancel()
+        pageJob = null
+        pageSeq++
+        detailJobs.values.forEach { it.cancel() }
+        detailJobs.clear()
+        loading = false
+        error = null
+        moreFailedAt = 0L
+        stalePages = 0
+        reseededFrom.clear()
+        saved = null
+        listMore = null
+        releasePlayers()
+        items = emptyList()
+        next = null
+        index = 0
+        viewed.clear()
+        bankFailed.clear()
+        bankCooldownUntil = 0L
+        bankBotStrikes = 0
+        prefetchCooldownUntil = 0L
+        networkCameBack = false
+        details.clear()
+        stubIds.clear()
+        failed.clear()
+        failedBotCheck.clear()
+        failedRetryOnNetwork.clear()
+        aspects.clear()
+        decodedHeights.clear()
+        preparedTracks.clear()
+        accountStates.clear()
+        accountAsked.clear()
+        captions.clear()
+        captionsFor = null
+        commentsFor = null
+        detailsLoadingFor = null
+        activeMenu = null
+        activePanel = null
+        activeSheet = null
+        qualityHeight = QualityPreference.height
+        feedVersion++
+        ShortsBank.clearMemory()
+        scope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { ShortsBank.flushCleared(reason) }
+        if (active && ShortsSetting.enabled) refresh()
     }
 
     /**
@@ -381,21 +626,43 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
      */
     fun turnOff() {
         if (active) return
+        watchReporter.finish()
         bankJob?.cancel()
+        previewJob?.cancel()
+        qualityJob?.cancel()
         pageJob?.cancel()
+        pageJob = null
+        pageSeq++
+        detailJobs.values.forEach { it.cancel() }
+        detailJobs.clear()
         loading = false
-        pendingFresh = false
+        moreFailedAt = 0L
+        stalePages = 0
+        reseededFrom.clear()
         releasePlayers()
         items = emptyList()
         next = null
         index = 0
+        details.clear()
+        stubIds.clear()
+        failed.clear()
+        failedBotCheck.clear()
+        failedRetryOnNetwork.clear()
+        bankCooldownUntil = 0L
+        bankBotStrikes = 0
+        prefetchCooldownUntil = 0L
+        networkCameBack = false
+        preparedTracks.clear()
+        captions.clear()
+        captionsFor = null
         feedVersion++
-        scope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { ShortsBank.clear() }
+        scope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { ShortsBank.clear("Shorts turned off") }
     }
 
     private fun ShortsBank.Entry.details() = VideoDetails(
-        item = item, description = Description.Empty, likes = -1, subscribers = -1, related = emptyList(),
-        playable = true, quality = null, qualities = emptyList(), aspect = aspect,
+        item = item, description = description, likes = likes, subscribers = -1, related = emptyList(),
+        playable = true, quality = playedQuality.takeIf { it > 0 }?.let { "${it}p" },
+        qualities = qualities, aspect = aspect, captions = captions,
     )
 
     // ── Someone's shorts (a channel's) in place of the feed ──
@@ -416,21 +683,27 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         if (list.items.isEmpty()) return
         if (saved == null) saved = SavedFeed(items, next, index)
         bankJob?.cancel()
-        swapFeed(list.items, list.next, list.start.coerceIn(list.items.indices))
         listMore = list.more
+        swapFeed(list.items, list.next, list.start.coerceIn(list.items.indices))
     }
 
     /** The feed back from [openList], on the short it was on. */
     fun closeList() {
         val back = saved ?: return
         saved = null
-        swapFeed(back.items, back.next, back.index)
         listMore = null
+        swapFeed(back.items, back.next, back.index)
     }
 
     private fun swapFeed(list: List<VideoItem>, token: String?, at: Int) {
+        watchReporter.finish(currentPositionMs())
         pageJob?.cancel()
+        pageJob = null
+        pageSeq++
+        qualityJob?.cancel()
         loading = false
+        moreFailedAt = 0L
+        stalePages = 0
         pool.forEach { it.exo.playWhenReady = false; it.free() }
         assigned.clear()
         glassFrames.clear()
@@ -441,36 +714,43 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         error = null
         userPaused = false
         progress = 0f
-        commentsOpen = false
-        channelMenu = false
+        activeMenu = null
+        activePanel = null
+        activeSheet = null
+        captions.clear()
+        captionsFor = null
         feedVersion++
-        if (active) { markShown(); tick() }
+        if (active) { markShown(); syncCaptionsForCurrent(); tick() }
     }
 
-    /** The tab opened: load the feed if there's none, and start playing where it was left. */
+    /** The tab opened: load the feed if there's none, and resume right where it was left. */
     fun enter() {
         if (active) return
         active = true
+        qualityHeight = QualityPreference.height
+        userPaused = false
+        networkCameBack = false
         // Players still being let go from last time carry on going in the background (none is in use).
         markShown()
+        syncCaptionsForCurrent()
         if (items.isEmpty() && !loading) refresh()
         loop = scope.launch { while (isActive) { tick(); delay(TickMs) } }
     }
 
     /**
-     * The tab closed: everything stops at once; the feed and the spot stay. The players go after
-     * the bar has turned back into tabs, one a frame: releasing an ExoPlayer blocks until its
-     * decoder is shut, and releasing four on the tap froze the ‹ button on the phone (Derek,
-     * 2026-10-29; the Back gesture hid it behind the system's own animation). The player of the
-     * short it will reopen on stays, paused, so reopening is instant too ([prewarm]).
+     * The tab closed: everything pauses at once; the feed AND exact spot stay so returning to
+     * Shorts resumes the same Short (GitHub #105). The other players go after the bar has turned
+     * back into tabs, one a frame, while the current Short's player stays paused for instant return.
      */
     fun leave() {
         if (!active) return
         active = false
         loop?.cancel()
         loop = null
-        commentsOpen = false
-        channelMenu = false
+        watchReporter.finish(currentPositionMs())
+        activeMenu = null
+        activePanel = null
+        activeSheet = null
         covered = false
         playing = false
         buffering = false
@@ -481,15 +761,14 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
             saved = null
             listMore = null
             pageJob?.cancel()
+            pageJob = null
+            pageSeq++
             loading = false
+            moreFailedAt = 0L
+            stalePages = 0
             items = back.items
             next = back.next
             index = back.index
-            feedVersion++
-        }
-        // Next time it opens on a short not seen yet (the bank's next one), like YouTube.
-        else if (current?.id in viewed && index < items.lastIndex) {
-            index++
             feedVersion++
         }
         val keep = assigned[index]?.takeIf { it.id == items.getOrNull(index)?.id && it.prepared }
@@ -521,9 +800,38 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     /** The app left the screen (or came back): Shorts don't play in the background. */
     fun setForeground(value: Boolean) {
         foreground = value
-        if (active) tick()
+        if (!value) watchReporter.finish(currentPositionMs())
+        if (active) {
+            if (value && networkCameBack) networkCameBack = false
+            tick()
+        }
         // In the background the waiting player ([prewarm]) gives its decoder back.
         else if (!value) releasePlayers()
+    }
+
+    /** Current playback position of the Short on screen, in ms. */
+    fun currentPositionMs(): Long = assigned[index]?.exo?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+    /** Seeks the Short on screen to [ms] (e.g. a timestamp link in its description). */
+    fun seekTo(ms: Long) {
+        val exo = assigned[index]?.exo ?: return
+        val dur = exo.duration
+        val target = if (dur > 0) ms.coerceIn(0L, dur) else ms.coerceAtLeast(0L)
+        exo.setSeekParameters(SeekParameters.EXACT)
+        exo.seekTo(target)
+        if (dur > 0) progress = (target.toFloat() / dur).coerceIn(0f, 1f)
+        tick()
+    }
+
+    /**
+     * The pager is dragging toward [targetPage]: immediately lift its preview cap and prepare it
+     * if ready so swiping lands on a playing frame with zero buffering pause.
+     */
+    fun anticipate(targetPage: Int) {
+        if (!active || targetPage == index || targetPage !in items.indices) return
+        val p = assigned[targetPage] ?: return
+        p.capMs = Long.MAX_VALUE
+        if (!p.prepared && !failed.containsKey(p.id)) prepare(p, "swipe target")
     }
 
     /**
@@ -577,18 +885,127 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         tick()
     }
 
-    /** The pager settled on [page]. The short left behind rewinds, ready to play again. */
+    /** The pager moved to [page]. The short left behind rewinds, ready to play again. */
     fun select(page: Int) {
         if (page == index) return
+        val oldId = items.getOrNull(index)?.id
+        // If the Short being left behind was waiting on a bot-check retry, cancel it immediately.
+        if (oldId != null && BotCheck.waiting == oldId) detailJobs.remove(oldId)?.cancel()
+        watchReporter.finish(currentPositionMs())
         assigned[index]?.exo?.let { it.playWhenReady = false; it.setSeekParameters(SeekParameters.EXACT); it.seekTo(0) }
         scrub = null
         index = page
         userPaused = false
         progress = 0f
-        commentsOpen = false
-        channelMenu = false
+        activeMenu = null
+        activePanel = null
+        activeSheet = null
+        captions.clear()
+        captionsFor = null
         markShown()
+        syncCaptionsForCurrent()
         tick()
+    }
+
+    private fun syncCaptionsForCurrent() {
+        val id = current?.id ?: return
+        if (captionsFor == id) return
+        val d = details[id] ?: return
+        if (id in stubIds && d.captions.isEmpty()) return
+        captionsFor = id
+        captions.useTracks(d.captions, id)
+    }
+
+    /**
+     * Lazily fetches full metadata (description, quality heights, captions) for a Short that was
+     * loaded from an older bank file without them.
+     */
+    fun ensureFullDetails(id: String) {
+        if (id !in stubIds && details.containsKey(id) && details[id]?.qualities?.isNotEmpty() == true) return
+        if (detailJobs[id]?.isActive == true) return
+        detailsLoadingFor = id
+        detailJobs[id] = scope.launch {
+            runCatching {
+                val d = YouTube.details(id, wait = false)
+                val info = StreamCache.get(id)
+                val target = qualityHeight
+                val tracks = info?.let { withContext(Dispatchers.IO) { ShortsBank.tracks(it, target) } }
+                d to tracks
+            }.onSuccess { (d, tracks) ->
+                stubIds.remove(id)
+                details[id] = d
+                if (tracks != null) preparedTracks[id to qualityHeight] = tracks
+                if (current?.id == id) {
+                    captionsFor = null
+                    syncCaptionsForCurrent()
+                }
+                poke()
+            }.onFailure {
+                if (it is CancellationException) throw it
+                AppLog.w(TAG, "shorts: full details for $id failed", it)
+            }
+            if (detailsLoadingFor == id) detailsLoadingFor = null
+        }
+    }
+
+    /**
+     * Picks a quality for Shorts (null = Auto, else short-side height like 1080 or 480). Persisted
+     * via [QualityPreference], applied immediately to the playing Short at the same position, and
+     * propagated to upcoming Shorts.
+     */
+    fun setQuality(height: Int?) {
+        if (height == qualityHeight) return
+        QualityPreference.set(height)
+        qualityHeight = height
+        val curIndex = index
+        val id = current?.id ?: return
+        val now = assigned[curIndex]
+        val resumePos = now?.exo?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        // Unprepare surrounding players so they re-prepare at the new quality.
+        pool.forEach { p -> if (p !== now && p.prepared) p.unprepare() }
+        qualityJob?.cancel()
+        qualityJob = scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val info = StreamCache.get(id) ?: BotCheck.withoutWaiting(id) { StreamCache.getOrLoad(id) }
+                    val tracks = ShortsBank.tracks(info, height) ?: error("no streams for ${height ?: "Auto"}")
+                    val d = YouTube.details(id, wait = false)
+                    tracks to d
+                }
+            }.onSuccess { (tracks, d) ->
+                preparedTracks[id to height] = tracks
+                stubIds.remove(id)
+                details[id] = d
+                if (current?.id == id) {
+                    val p = assigned[index]
+                    if (p != null && p.id == id) {
+                        val item = MediaItem.Builder().setMediaId(id).setUri(YouTube.watchUrl(id)).build()
+                        p.unprepare()
+                        p.capMs = Long.MAX_VALUE
+                        p.prepare("quality ${tracks.height}p", ShortsBank.mediaSource(tracks.video, tracks.audio, item), listOf(tracks.video.url, tracks.audio.url), banked = false)
+                        if (resumePos > 0L) p.exo.seekTo(resumePos)
+                        p.exo.playWhenReady = active && foreground && !userPaused && !covered && scrub == null
+                    }
+                    syncCaptionsForCurrent()
+                }
+                poke()
+            }.onFailure {
+                if (it is CancellationException) throw it
+                AppLog.w(TAG, "shorts: quality switch to ${height ?: "Auto"} for $id failed", it)
+                onMessage(str(R.string.shorts_cant_play_now))
+            }
+        }
+    }
+
+    /** Human-readable current quality label for the options menu ("Auto · 720p" or "1080p"). */
+    fun currentQualitySummary(): String {
+        val id = current?.id
+        val playing = id?.let { decodedHeights[it]?.let { h -> "${h}p" } ?: details[it]?.quality }
+        return if (qualityHeight == null) {
+            listOfNotNull(str(R.string.video_quality_auto), playing).joinDots()
+        } else {
+            "${qualityHeight}p"
+        }
     }
 
     private fun markShown() {
@@ -620,73 +1037,98 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
 
     fun refresh() {
         pageJob?.cancel()
+        val seq = ++pageSeq
         loading = true
         error = null
+        moreFailedAt = 0L
+        stalePages = 0
+        reseededFrom.clear()
+        val jar = Account.jar
+        val startedVersion = feedVersion
         pageJob = scope.launch {
-            runCatching { InnerTube.shorts() }
-                .onSuccess { page ->
-                    releasePlayers()
-                    items = page.videos
-                    next = page.next
-                    index = 0
-                    feedVersion++
-                    ShortsBank.setNext(next)
-                    if (page.videos.isEmpty()) error = str(R.string.shorts_none_offered)
-                    page.videos.take(LinkFetches).forEach { want(it.id) }
-                    if (active) markShown()
-                }
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    AppLog.w(TAG, "shorts: feed failed", it)
-                    // InnerTube.shorts says "YouTube didn't offer any Shorts right now." (English) when there's no seed.
-                    error = if (it is java.io.IOException && it.message?.startsWith("YouTube didn't") == true) str(R.string.shorts_none_offered) else YouTube.friendlyError(it)
-                }
-            loading = false
+            try {
+                runCatching { InnerTube.shorts(jar = jar) }
+                    .onSuccess { page ->
+                        if (feedVersion != startedVersion) return@onSuccess
+                        releasePlayers()
+                        items = page.videos
+                        next = page.next
+                        index = 0
+                        feedVersion++
+                        ShortsBank.setNext(next)
+                        if (page.videos.isEmpty()) error = str(R.string.shorts_none_offered)
+                        page.videos.take(LinkFetches).forEach { want(it.id) }
+                        if (active) { markShown(); syncCaptionsForCurrent() }
+                    }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        AppLog.w(TAG, "shorts: feed failed", it)
+                        // InnerTube.shorts says "YouTube didn't offer any Shorts right now." (English) when there's no seed.
+                        error = if (it is java.io.IOException && it.message?.startsWith("YouTube didn't") == true) str(R.string.shorts_none_offered) else YouTube.friendlyError(it)
+                    }
+            } finally {
+                if (pageSeq == seq) loading = false
+            }
         }
     }
 
     private fun loadMore() {
-        val token = next ?: return
-        if (loading || SystemClock.elapsedRealtime() - moreFailedAt < 10_000) return
-        loading = true
-        // A channel's list pages on through that channel; the feed through its reel sequence.
+        val inChannelList = inList
         val more = listMore
-        pageJob = scope.launch {
-            runCatching { more?.invoke(token) ?: InnerTube.shorts(token) }
-                .onSuccess { page ->
-                    val seen = items.mapTo(HashSet()) { it.id }
-                    items = items + page.videos.filter { seen.add(it.id) }
-                    next = page.next
-                    if (more == null) ShortsBank.setNext(next)
-                }
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    AppLog.w(TAG, "shorts: next page failed", it)
-                    moreFailedAt = SystemClock.elapsedRealtime()
-                    // A kept token can go stale (the bank's, from days ago): start a new sequence.
-                    if (more == null && items.isNotEmpty()) { next = null; ShortsBank.setNext(null); pendingFresh = true }
-                }
-            loading = false
-        }
-    }
-
-    private var pendingFresh = false
-
-    /** The kept token failed: a fresh sequence (new seed) goes after what's there. */
-    private fun appendFresh() {
-        if (loading) return
-        pendingFresh = false
+        val req = decideShortsPageRequest(
+            inList = inChannelList,
+            hasListMore = more != null,
+            next = next,
+            stalePages = stalePages,
+            items = items,
+            reseededFrom = reseededFrom,
+        )
+        if (req == ShortsPageRequest.None) return
+        if (loading || SystemClock.elapsedRealtime() - moreFailedAt < ShortsRetryBackoffMs) return
+        val seq = ++pageSeq
         loading = true
+        if (req is ShortsPageRequest.Fresh && req.seedId != null) reseededFrom.add(req.seedId)
+        val jar = Account.jar
+        val startedVersion = feedVersion
         pageJob = scope.launch {
-            runCatching { InnerTube.shorts() }
-                .onSuccess { page ->
-                    val seen = items.mapTo(HashSet()) { it.id }
-                    items = items + page.videos.filter { seen.add(it.id) }
-                    next = page.next
-                    ShortsBank.setNext(next)
+            try {
+                runCatching {
+                    when (req) {
+                        is ShortsPageRequest.Channel -> more!!.invoke(req.token)
+                        is ShortsPageRequest.Continuation -> InnerTube.shorts(req.token, jar = jar)
+                        is ShortsPageRequest.Fresh -> InnerTube.shorts(jar = jar, seedId = req.seedId)
+                        ShortsPageRequest.None -> error("unreachable")
+                    }
+                }.onSuccess { page ->
+                    if (feedVersion != startedVersion) return@onSuccess
+                    val merged = mergeShortsPage(items, page, inChannelList, stalePages)
+                    items = merged.items
+                    next = merged.next
+                    stalePages = merged.stalePages
+                    if (merged.shouldBackoff) moreFailedAt = SystemClock.elapsedRealtime()
+                    if (!inChannelList) ShortsBank.setNext(next)
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                    AppLog.w(TAG, "shorts: next page failed ($req)", it)
+                    when (req) {
+                        is ShortsPageRequest.Continuation -> {
+                            // A kept or active sequence token went stale: drop it and let the next tick start a fresh sequence immediately.
+                            if (!inChannelList && items.isNotEmpty()) {
+                                next = null
+                                ShortsBank.setNext(null)
+                            } else {
+                                moreFailedAt = SystemClock.elapsedRealtime()
+                            }
+                        }
+                        is ShortsPageRequest.Fresh, is ShortsPageRequest.Channel -> {
+                            moreFailedAt = SystemClock.elapsedRealtime()
+                        }
+                        ShortsPageRequest.None -> Unit
+                    }
                 }
-                .onFailure { if (it is CancellationException) throw it; AppLog.w(TAG, "shorts: fresh sequence failed", it) }
-            loading = false
+            } finally {
+                if (pageSeq == seq) loading = false
+            }
         }
     }
 
@@ -730,13 +1172,10 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         if (now != null && !now.prepared) prepare(now, "on screen")
         now?.capMs = Long.MAX_VALUE
         pool.forEach { it.exo.playWhenReady = it === now && foreground && !userPaused && !covered && scrub == null }
-        // The shorts after it: their first seconds once this one has a safe lead, all of each
-        // once everything before it is loaded.
-        // Nothing else starts until this short has played its first second: three players starting
-        // at once took 2.4 s to show a banked short, and a decoder starting just as one begins
-        // stalled it (emulator, 2026-10-29).
-        val started = now == null || failed.containsKey(curId) || !foreground ||
-            now.exo.currentPosition >= 1_000 || (userPaused && now.firstFrame)
+        // Start preparing the next Short as soon as the current one has rendered its first frame
+        // (no 1-second playback delay blocking fast swipes). Banked Shorts sit on disk and ready
+        // immediately; unbanked ones start as soon as the current Short has a short safety lead.
+        val started = now == null || failed.containsKey(curId) || !foreground || now.firstFrame
         val nowOk = started && (now == null || failed.containsKey(curId) || now.loaded || now.lead >= LeadMs)
         var allBefore = now == null || failed.containsKey(curId) || now.loaded
         var previewBefore = nowOk
@@ -745,8 +1184,8 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
             val id = p.id ?: break
             if (failed.containsKey(id)) continue
             if (!started) break
-            // Banked: it's on disk, it takes nothing from the connection; ready it now.
-            if (ShortsBank.has(id) || p.banked) {
+            // Banked at a matching quality: it's on disk, takes nothing from the connection; ready it now.
+            if (bankEntryMatches(id) != null || p.banked) {
                 p.capMs = Long.MAX_VALUE
                 if (!p.prepared) prepare(p, if (i == cur + 1) "next, banked" else "after next, banked")
                 continue
@@ -757,10 +1196,13 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
             previewBefore = p.loaded || p.lead >= PreviewMs - 500
             allBefore = allBefore && p.loaded
         }
+        // Pre-cache opening bytes of upcoming unbanked Shorts into SimpleCache so even if decoders
+        // are scarce, swiping lands on locally cached data.
+        if (nowOk) prefetchUpcomingPreview(list, cur)
         // The bank may use the connection once what's playing and the previews don't need it.
         bankMay = started && previewBefore && (now == null || now.banked || now.loaded || now.lead >= LeadMs)
         pool.forEach { it.noteLoaded() }
-        if (cur >= list.size - 4) loadMore()
+        if (cur >= list.size - 6) loadMore()
 
         playing = now?.exo?.isPlaying == true
         buffering = now != null && !failed.containsKey(curId) && (!now.prepared || now.exo.playbackState == Player.STATE_BUFFERING)
@@ -769,7 +1211,18 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         // This short's like / subscribe state, then the next two's, so a double tap or the
         // like button works the moment one comes on screen (it waited ~2 s for this answer).
         (cur..cur + 2).forEach { i -> list.getOrNull(i)?.let { accountFor(it.id) } }
-        if (playing) joinHistory(curId)
+        syncCaptionsForCurrent()
+        if (playing && now != null) watchReporter.onTick(curId, now.exo.currentPosition)
+    }
+
+    /** Returns the banked entry for [id] if its resolution satisfies the user's current quality pick. */
+    private fun bankEntryMatches(id: String): ShortsBank.Entry? {
+        val e = ShortsBank.get(id) ?: return null
+        val wanted = qualityHeight ?: return e
+        if (e.playedQuality <= 0 || e.playedQuality == wanted) return e
+        // If the Short's best stream <= wanted is the banked height (e.g. Short maxes out at 720p while 1080p is pinned), it matches.
+        val bestUnder = e.qualities.filter { it <= wanted }.maxOrNull()
+        return if (bestUnder != null && bestUnder == e.playedQuality) e else null
     }
 
     /**
@@ -779,22 +1232,65 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     private fun prepare(p: ShortPlayer, why: String): Boolean {
         val id = p.id ?: return false
         val item = MediaItem.Builder().setMediaId(id).setUri(YouTube.watchUrl(id)).build()
-        ShortsBank.get(id)?.let { e ->
+        bankEntryMatches(id)?.let { e ->
             p.prepare(why, ShortsBank.mediaSource(e.video, e.audio, item), e.urls, banked = true)
             // Seen already (it's the one on screen): the player has it now; the bank lets it go.
             if (id in viewed) ShortsBank.forget(id)
             return true
         }
+        val target = qualityHeight
+        val cached = preparedTracks[id to target]
+        if (cached != null) {
+            p.prepare(why, ShortsBank.mediaSource(cached.video, cached.audio, item), listOf(cached.video.url, cached.audio.url), banked = false)
+            return true
+        }
         if (!details.containsKey(id)) return false
         val info = StreamCache.get(id)
-        val tracks = info?.let { ShortsBank.tracks(it) }
-        if (tracks == null) {
-            // Links expired (or the network changed) since they were fetched: fetch again.
-            if (info == null) details.remove(id) else failed[id] = str(R.string.shorts_cant_play_now)
+        if (info == null) {
+            // Links expired (or network changed, or banked entry didn't match pinned quality): fetch again.
+            if (detailJobs[id]?.isActive != true) {
+                details.remove(id)
+                want(id)
+            }
             return false
         }
-        p.prepare(why, ShortsBank.mediaSource(tracks.first, tracks.second, item), listOf(tracks.first.url, tracks.second.url), banked = false)
+        val tracks = ShortsBank.tracks(info, target)
+        if (tracks == null) {
+            failed[id] = str(R.string.shorts_cant_play_now)
+            return false
+        }
+        preparedTracks[id to target] = tracks
+        p.prepare(why, ShortsBank.mediaSource(tracks.video, tracks.audio, item), listOf(tracks.video.url, tracks.audio.url), banked = false)
         return true
+    }
+
+    /** Pre-caches opening bytes (~1.5 MB) for the next 2 unbanked Shorts whose tracks are ready. */
+    private fun prefetchUpcomingPreview(list: List<VideoItem>, cur: Int) {
+        if (previewJob?.isActive == true) return
+        val target = qualityHeight
+        for (i in cur + 1..cur + 2) {
+            val id = list.getOrNull(i)?.id ?: break
+            if (id in previewDone || failed.containsKey(id) || bankEntryMatches(id) != null) continue
+            val tracks = preparedTracks[id to target] ?: continue
+            previewingId = id
+            previewInFlightUrls = setOf(tracks.video.url, tracks.audio.url)
+            previewJob = scope.launch {
+                try {
+                    ShortsBank.cachePreview(tracks)
+                    previewDone.add(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.w(TAG, "shorts: preview cache for $id failed", e)
+                } finally {
+                    if (previewingId == id) {
+                        previewingId = null
+                        previewInFlightUrls = emptySet()
+                    }
+                }
+            }
+            break
+        }
     }
 
     // ── The bank ──
@@ -807,11 +1303,12 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
      * loaded; elsewhere: the app's video isn't waiting on it). Runs every 1.5 s, app open or not.
      */
     private fun fillBank() {
-        // The bank is the feed's; it waits while a channel's shorts play.
-        if (saved != null) return
+        // The bank is the feed's; it waits while a channel's shorts play or in Guest mode.
+        if (saved != null || People.isGuest) return
+        // Back off when YouTube is actively bot-checking this IP instead of hammering it every 1.5 s.
+        if (SystemClock.elapsedRealtime() < bankCooldownUntil) return
         val list = items
         if (list.isEmpty()) { if (!active && !loading && error == null) refresh(); return }
-        if (pendingFresh) appendFresh()
         // Seen shorts leave the bank, unless a player is about to start one from it.
         ShortsBank.entries().forEach { e ->
             val id = e.item.id
@@ -826,40 +1323,132 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         prewarm()
         if (running || busy || ShortsBank.size >= ShortsBank.Size) return
         val target = upcoming.firstOrNull { !ShortsBank.has(it.id) } ?: return
+        val expectedOwner = ShortsBank.currentOwner()
+        val wantedHeight = qualityHeight
         bankingId = target.id
         bankJob = scope.launch {
-            runCatching {
-                val info = withContext(Dispatchers.IO) { BotCheck.withoutWaiting(target.id) { StreamCache.getOrLoad(target.id) } }
-                val tracks = ShortsBank.tracks(info) ?: error("no playable streams")
-                val d = details[target.id] ?: YouTube.details(target.id, wait = false).also { details[target.id] = it }
-                ShortsBank.download(d.item, aspects[target.id] ?: d.aspect ?: (9f / 16f), tracks.first, tracks.second)
-            }.onFailure {
-                if (it is CancellationException) return@onFailure
-                AppLog.w(TAG, "shorts bank: couldn't bank ${target.id}", it)
-                bankFailed.add(target.id)
+            var cancelled = false
+            try {
+                val (tracks, d) = withContext(Dispatchers.IO) {
+                    val info = BotCheck.withoutWaiting(target.id, allowPartial = false) { StreamCache.getOrLoad(target.id) }
+                    val t = ShortsBank.tracks(info, wantedHeight) ?: error("no playable streams")
+                    val det = details[target.id]?.takeIf { target.id !in stubIds }
+                        ?: YouTube.details(target.id, wait = false, allowPartial = false)
+                    t to det
+                }
+                bankBotStrikes = 0
+                bankCooldownUntil = 0L
+                prefetchCooldownUntil = 0L
+                bankInFlightUrls = setOf(tracks.video.url, tracks.audio.url)
+                preparedTracks[target.id to wantedHeight] = tracks
+                stubIds.remove(target.id)
+                details[target.id] = d
+                ShortsBank.download(d, aspects[target.id] ?: d.aspect ?: (9f / 16f), tracks, expectedOwner)
+            } catch (e: CancellationException) {
+                // Keep partial chunks in SimpleCache so the next fill resumes instead of starting at byte 0.
+                cancelled = true
+                throw e
+            } catch (e: Exception) {
+                if (isBotCheckOrRateLimit(e)) {
+                    bankBotStrikes++
+                    val backoff = shortsBotCheckBackoffMs(bankBotStrikes)
+                    val now = SystemClock.elapsedRealtime()
+                    bankCooldownUntil = now + backoff
+                    prefetchCooldownUntil = maxOf(prefetchCooldownUntil, now + ShortsPrefetchBotCooldownMs)
+                    AppLog.w(TAG, "shorts bank: bot check on ${target.id}; pausing bank for ${backoff / 1000}s (strike $bankBotStrikes)")
+                } else {
+                    AppLog.w(TAG, "shorts bank: couldn't bank ${target.id}", e)
+                    bankFailed.add(target.id)
+                }
+            } finally {
+                if (bankingId == target.id) bankingId = null
+                if (!cancelled) {
+                    bankInFlightUrls = emptySet()
+                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { ShortsBank.cleanup(inUseUrls()) }
+                }
             }
-            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { ShortsBank.cleanup(inUseUrls()) }
         }
     }
 
-    private fun inUseUrls(): Set<String> = pool.flatMapTo(HashSet()) { it.urls }
+    private fun inUseUrls(): Set<String> =
+        pool.flatMapTo(HashSet()) { it.urls } + bankInFlightUrls + previewInFlightUrls
 
     private fun want(id: String) {
-        if (details.containsKey(id) || failed.containsKey(id) || detailJobs[id]?.isActive == true) return
+        val target = qualityHeight
+        val hasUsableSource = bankEntryMatches(id) != null || preparedTracks.containsKey(id to target)
+        if (details.containsKey(id) && hasUsableSource) return
+        if (failed.containsKey(id) || detailJobs[id]?.isActive == true) return
+        val isCurrent = current?.id == id
+        // Hold off background prefetches during a bot-check cooldown so we don't amplify IP throttling.
+        if (!isCurrent && SystemClock.elapsedRealtime() < prefetchCooldownUntil) return
         if (detailJobs.values.count { it.isActive } >= LinkFetches) return
         val startedAt = SystemClock.elapsedRealtime()
         detailJobs[id] = scope.launch {
-            runCatching { YouTube.details(id, wait = false) }
-                .onSuccess {
-                    AppLog.i(TAG, "shorts: links for $id in ${SystemClock.elapsedRealtime() - startedAt} ms")
-                    details[id] = it
-                    poke()
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val d = YouTube.details(id, wait = false, shortWait = isCurrent, allowPartial = false)
+                    val info = StreamCache.get(id)
+                    val tracks = info?.let { ShortsBank.tracks(it, target) }
+                    d to tracks
                 }
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    AppLog.w(TAG, "shorts: details for $id", it)
-                    failed[id] = YouTube.friendlyError(it)
+            }.onSuccess { (d, tracks) ->
+                AppLog.i(TAG, "shorts: links for $id in ${SystemClock.elapsedRealtime() - startedAt} ms")
+                bankBotStrikes = 0
+                bankCooldownUntil = 0L
+                prefetchCooldownUntil = 0L
+                failed.remove(id)
+                failedBotCheck.remove(id)
+                failedRetryOnNetwork.remove(id)
+                stubIds.remove(id)
+                details[id] = d
+                if (tracks != null) preparedTracks[id to target] = tracks
+                if (current?.id == id) syncCaptionsForCurrent()
+                poke()
+            }.onFailure {
+                if (it is CancellationException) throw it
+                AppLog.w(TAG, "shorts: details for $id", it)
+                if (isBotCheckOrRateLimit(it)) {
+                    val now = SystemClock.elapsedRealtime()
+                    prefetchCooldownUntil = maxOf(prefetchCooldownUntil, now + ShortsPrefetchBotCooldownMs)
+                    bankBotStrikes = maxOf(bankBotStrikes, 1)
+                    bankCooldownUntil = maxOf(bankCooldownUntil, now + shortsBotCheckBackoffMs(bankBotStrikes))
+                    // Don't poison upcoming Shorts on a background prefetch bot check — let them try fresh when swiped to.
+                    if (!isCurrent) {
+                        if (current?.id == id) {
+                            detailJobs.remove(id)
+                            PlayerFallback.clearVisitors()
+                            poke()
+                        }
+                        return@onFailure
+                    }
                 }
+                val isBot = it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+                failed[id] = YouTube.friendlyError(it)
+                failedBotCheck[id] = isBot
+                if (isNetworkRetryable(it)) failedRetryOnNetwork.add(id) else failedRetryOnNetwork.remove(id)
+            }
+        }
+    }
+
+    /** Retries a failed Short with fresh links and freshly minted visitor ids. */
+    fun retryShort(id: String) {
+        detailJobs.remove(id)?.cancel()
+        failed.remove(id)
+        failedBotCheck.remove(id)
+        failedRetryOnNetwork.remove(id)
+        details.remove(id)
+        preparedTracks.keys.removeAll { it.first == id }
+        StreamCache.invalidate(id)
+        PlayerFallback.clearVisitors()
+        prefetchCooldownUntil = 0L
+        pool.forEach { p -> if (p.id == id && p.prepared) p.unprepare() }
+        poke()
+    }
+
+    /** Opens [id] in YouTube's own app (or browser) when YouTube's bot check blocks Skipii. */
+    fun openInYouTube(context: Context, id: String) {
+        if (!YouTubeLinks.openExternally(context, "https://www.youtube.com/shorts/$id")) {
+            onMessage(str(R.string.settings_no_app))
         }
     }
 
@@ -874,7 +1463,10 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         if (player.banked) {
             AppLog.w(TAG, "shorts bank: $id didn't play from the bank (${error.errorCodeName}); playing it live")
             ShortsBank.forget(id)
-            if (StreamCache.get(id) == null) details.remove(id)
+            if (StreamCache.get(id) == null) {
+                details.remove(id)
+                preparedTracks.keys.removeAll { it.first == id }
+            }
             player.unprepare()
             return
         }
@@ -882,26 +1474,46 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && player.retry()) {
             AppLog.i(TAG, "shorts: stream refused for $id; fetching fresh links")
             StreamCache.invalidate(id)
+            preparedTracks.keys.removeAll { it.first == id }
             details.remove(id)
             return
         }
-        // Out of hardware video decoders (each loaded short holds one): load one ahead from now
-        // on, and for the short on screen the one before gives its decoder up.
+        // Out of hardware video decoders (each loaded short holds one): reclaim behind (cur-1) and
+        // far-ahead (cur+2) decoders FIRST before giving up on cur or cur+1.
         if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
             error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
         ) {
             val tries = (decoderFailures[id] ?: 0) + 1
             decoderFailures[id] = tries
             if (tries <= 3) {
-                AppLog.w(TAG, "shorts: no video decoder free for $id; loading one short ahead from now on")
-                maxAhead = 1
+                AppLog.w(TAG, "shorts: no video decoder free for $id (page ${player.index}); reclaiming unused decoders")
                 player.unprepare()
-                if (player.index == index) assigned[index - 1]?.unprepare()
+                val freedBehind = assigned[index - 1]?.takeIf { it.prepared && it !== player }?.also { it.unprepare() } != null
+                val freedFar = assigned[index + 2]?.takeIf { it.prepared && it !== player }?.also { it.unprepare() } != null
+                if (!freedBehind && !freedFar || player.index >= index + 2) maxAhead = 1
                 return
             }
         }
         AppLog.w(TAG, "shorts: playback error for $id (${error.errorCodeName})", error)
         failed[id] = str(R.string.shorts_cant_play_now)
+    }
+
+    internal fun onPlayingChanged(player: ShortPlayer, isPlaying: Boolean) {
+        if (player.index != index) return
+        val id = player.id ?: return
+        if (isPlaying) {
+            onStartedPlaying(player)
+            watchReporter.onPlay(id, player.exo.currentPosition)
+        } else {
+            watchReporter.onPause(id, player.exo.currentPosition)
+        }
+    }
+
+    internal fun onPositionDiscontinuity(player: ShortPlayer, oldMs: Long, newMs: Long) {
+        if (player.index != index) return
+        val id = player.id ?: return
+        watchReporter.onDiscontinuity(id, oldMs, newMs, player.exo.isPlaying)
     }
 
     private fun releasePlayers() {
@@ -935,14 +1547,6 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
                     else got.copy(like = local.like, subscribed = local.subscribed ?: got.subscribed)
                 }
                 .onFailure { if (it !is CancellationException) { AppLog.w(TAG, "shorts: account state for $id", it); accountAsked.remove(id) } }
-        }
-    }
-
-    /** Watched Shorts join the account's history, as on YouTube (the start ping; no watch time). */
-    private fun joinHistory(id: String) {
-        if (!Account.signedIn || !watched.add(id)) return
-        scope.launch(Dispatchers.IO) {
-            runCatching { InnerTube.startWatch(id) }.onFailure { AppLog.w(TAG, "shorts: history for $id", it) }
         }
     }
 
@@ -997,21 +1601,49 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     }
 
     fun toggleChannelMenu() {
-        channelMenu = !channelMenu
+        activeMenu = if (activeMenu == ShortsMenu.Channel) null else ShortsMenu.Channel
+    }
+
+    fun toggleOptionsMenu() {
+        activeMenu = if (activeMenu == ShortsMenu.Options) null else ShortsMenu.Options
+        current?.id?.let { if (it in stubIds) ensureFullDetails(it) }
     }
 
     /** A page went over Shorts (or away): pause the short under it (or carry on). */
     fun cover(value: Boolean) {
         if (covered == value) return
         covered = value
-        if (value) channelMenu = false
+        if (value) activeMenu = null
         if (active) tick()
     }
 
     fun openComments() {
         val id = current?.id ?: return
+        activeMenu = null
         if (commentsFor != id) { comments.load(id); commentsFor = id }
-        commentsOpen = true
+        activePanel = ShortsPanel.Comments
+    }
+
+    fun openDescription() {
+        val id = current?.id ?: return
+        activeMenu = null
+        ensureFullDetails(id)
+        activePanel = ShortsPanel.Description
+    }
+
+    fun openQualitySheet() {
+        val id = current?.id ?: return
+        activeMenu = null
+        ensureFullDetails(id)
+        activeSheet = ShortsSheet.Quality
+    }
+
+    fun openCaptionsSheet() {
+        val id = current?.id ?: return
+        activeMenu = null
+        ensureFullDetails(id)
+        syncCaptionsForCurrent()
+        activeSheet = ShortsSheet.Captions
     }
 
     // ── Glass ──
@@ -1074,6 +1706,136 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     }
 }
 
+/**
+ * Reports actual watch time on Shorts for signed-in accounts (mirroring `PlaybackService.WatchTimeReporter`):
+ * sends `InnerTube.startWatch` + `InnerTube.pingWatchtime` on periodic intervals, loops, pauses,
+ * swipes, and tab exits so YouTube's Shorts FYP algorithm learns what was watched vs skipped.
+ * Captures the active [AccountJar] per viewing so profile switches never leak watch pings.
+ */
+private class ShortsWatchReporter(private val scope: CoroutineScope) {
+    private var videoId: String? = null
+    private var session: InnerTube.WatchSession? = null
+    private var startDeferred: kotlinx.coroutines.CompletableDeferred<InnerTube.WatchSession?>? = null
+    private var startedAt = 0L
+    private var lastPingAt = 0L
+    private var lastKnownPosMs = 0L
+    private var stretchFrom: Long? = null
+    private val starts = ArrayList<Double>()
+    private val ends = ArrayList<Double>()
+
+    fun onPlay(id: String, posMs: Long) {
+        if (!Account.signedIn || People.isGuest) return
+        if (videoId != id) {
+            finish()
+            videoId = id
+            startedAt = SystemClock.elapsedRealtime()
+            lastPingAt = startedAt
+            val jar = Account.jar
+            val deferred = kotlinx.coroutines.CompletableDeferred<InnerTube.WatchSession?>()
+            startDeferred = deferred
+            scope.launch(Dispatchers.IO) {
+                val started = runCatching { InnerTube.startWatch(id, jar) }
+                    .onFailure { AppLog.w(TAG, "shorts: watch start for $id", it) }
+                    .getOrNull()
+                deferred.complete(started)
+                withContext(Dispatchers.Main) {
+                    if (videoId == id) session = started
+                }
+            }
+        }
+        if (stretchFrom == null) stretchFrom = posMs.coerceAtLeast(0L)
+    }
+
+    fun onPause(id: String, posMs: Long) {
+        if (videoId != id) return
+        endStretch(posMs)
+        send(posMs, playing = false, final = false)
+    }
+
+    fun onDiscontinuity(id: String, oldMs: Long, newMs: Long, isPlaying: Boolean) {
+        if (videoId != id || stretchFrom == null) return
+        endStretch(oldMs)
+        if (isPlaying) stretchFrom = newMs.coerceAtLeast(0L)
+    }
+
+    fun onTick(id: String, posMs: Long) {
+        if (videoId != id) {
+            onPlay(id, posMs)
+            return
+        }
+        lastKnownPosMs = posMs.coerceAtLeast(0L)
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPingAt < PingIntervalMs) return
+        lastPingAt = now
+        if (stretchFrom != null) {
+            endStretch(posMs)
+            stretchFrom = posMs.coerceAtLeast(0L)
+            send(posMs, playing = true, final = false)
+        }
+    }
+
+    fun finish(posMs: Long? = null) {
+        val id = videoId ?: return
+        val atMs = posMs?.coerceAtLeast(0L) ?: lastKnownPosMs
+        endStretch(atMs)
+        val st = starts.toList()
+        val et = ends.toList()
+        val elapsed = ((SystemClock.elapsedRealtime() - startedAt) / 1000.0).coerceAtLeast(0.0)
+        val posSec = (et.lastOrNull() ?: (atMs / 1000.0)).coerceAtLeast(0.0)
+        val ready = session
+        val deferred = startDeferred
+        videoId = null
+        session = null
+        startDeferred = null
+        stretchFrom = null
+        lastKnownPosMs = 0L
+        starts.clear()
+        ends.clear()
+        if (st.isEmpty() && ready == null) return
+        if (ready != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { InnerTube.pingWatchtime(ready, posSec, st, et, playing = false, elapsedSec = elapsed, final = true) }
+                    .onFailure { AppLog.w(TAG, "shorts: watch time for $id", it) }
+            }
+        } else if (deferred != null && st.isNotEmpty()) {
+            // Short was swiped away before startWatch returned: await that same session, then flush final ping.
+            scope.launch(Dispatchers.IO) {
+                val s = deferred.await() ?: return@launch
+                runCatching { InnerTube.pingWatchtime(s, posSec, st, et, playing = false, elapsedSec = elapsed, final = true) }
+                    .onFailure { AppLog.w(TAG, "shorts: watch time for $id", it) }
+            }
+        }
+    }
+
+    private fun endStretch(atMs: Long) {
+        val from = stretchFrom ?: return
+        stretchFrom = null
+        if (atMs > from + 250L) {
+            starts += from / 1000.0
+            ends += atMs / 1000.0
+        }
+    }
+
+    private fun send(posMs: Long, playing: Boolean, final: Boolean) {
+        val s = session ?: return
+        if (starts.isEmpty() && !final) return
+        val st = starts.toList()
+        val et = ends.toList()
+        starts.clear()
+        ends.clear()
+        val elapsed = ((SystemClock.elapsedRealtime() - startedAt) / 1000.0).coerceAtLeast(0.0)
+        val posSec = (posMs / 1000.0).coerceAtLeast(0.0)
+        scope.launch(Dispatchers.IO) {
+            runCatching { InnerTube.pingWatchtime(s, posSec, st, et, playing = playing, elapsedSec = elapsed, final = final) }
+                .onFailure { AppLog.w(TAG, "shorts: watch time for ${s.videoId}", it) }
+        }
+    }
+
+    private companion object {
+        const val PingIntervalMs = 10_000L
+    }
+}
+
 /** One player of the pool: a short's streams, looping, on whichever page view it's given. */
 @OptIn(UnstableApi::class)
 internal class ShortPlayer(context: Context, private val state: ShortsState) {
@@ -1110,8 +1872,11 @@ internal class ShortPlayer(context: Context, private val state: ShortsState) {
 
     init {
         exo.addListener(object : Player.Listener {
-            override fun onRenderedFirstFrame() { firstFrame = true }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) state.onStartedPlaying(this@ShortPlayer) }
+            override fun onRenderedFirstFrame() { firstFrame = true; state.poke() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) = state.onPlayingChanged(this@ShortPlayer, isPlaying)
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                state.onPositionDiscontinuity(this@ShortPlayer, oldPosition.positionMs, newPosition.positionMs)
+            }
             override fun onIsLoadingChanged(isLoading: Boolean) = state.poke()
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_BUFFERING && exo.currentPosition > 0 && index == state.index) {
@@ -1121,7 +1886,10 @@ internal class ShortPlayer(context: Context, private val state: ShortsState) {
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 val v = id ?: return
-                if (videoSize.width > 0 && videoSize.height > 0) state.aspects[v] = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    state.aspects[v] = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    state.decodedHeights[v] = minOf(videoSize.width, videoSize.height)
+                }
             }
             override fun onPlayerError(error: PlaybackException) = state.onPlayerError(this@ShortPlayer, error)
         })
@@ -1265,6 +2033,9 @@ fun ShortsScreen(
     shorts: ShortsState,
     progress: () -> Float,
     overlayBottom: Dp,
+    onChannel: (String) -> Unit = {},
+    onOpenVideo: (VideoItem, Long?) -> Unit = { _, _ -> },
+    onSearch: (String) -> Unit = {},
     shortFocus: FocusRequester = remember { FocusRequester() },
     barFocus: FocusRequester? = null,
 ) {
@@ -1282,7 +2053,9 @@ fun ShortsScreen(
                         val down = event.type == KeyEventType.KeyDown
                         when (event.key) {
                             Key.DirectionUp, Key.DirectionDown -> {
-                                if (down && !shorts.commentsOpen) shorts.pageRequest = shorts.index + if (event.key == Key.DirectionUp) -1 else 1
+                                if (down && shorts.activePanel == null && shorts.activeSheet == null) {
+                                    shorts.pageRequest = shorts.index + if (event.key == Key.DirectionUp) -1 else 1
+                                }
                                 true
                             }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
@@ -1313,19 +2086,32 @@ fun ShortsScreen(
                 else -> CircularProgressIndicator(color = Ink, strokeWidth = 3.dp, modifier = Modifier.align(Alignment.Center).size(36.dp))
             }
         }
-        if (shorts.commentsOpen) {
-            // A short's comments: timestamps / links stay plain (the opener drives the app's player, not this short).
-            androidx.compose.runtime.CompositionLocalProvider(LocalLinkOpener provides null) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Wide: beside the short (where its details are), so it keeps playing in full view.
-                val height = maxHeight
-                val margin = shortsMargin(LocalWindowLayout.current, maxWidth, height)
-                if (margin == null) CommentsPanel(shorts.comments, partialTop = height * 0.42f, onClose = { shorts.commentsOpen = false })
-                else Box(Modifier.padding(start = margin.first).width(margin.second).padding(horizontal = 12.dp)) {
-                    CommentsPanel(shorts.comments, partialTop = height * 0.1f, onClose = { shorts.commentsOpen = false })
+        when (shorts.activePanel) {
+            ShortsPanel.Comments -> {
+                // A short's comments: timestamps / links stay plain (the opener drives the app's player, not this short).
+                androidx.compose.runtime.CompositionLocalProvider(LocalLinkOpener provides null) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        // Wide: beside the short (where its details are), so it keeps playing in full view.
+                        val height = maxHeight
+                        val margin = shortsMargin(LocalWindowLayout.current, maxWidth, height)
+                        if (margin == null) CommentsPanel(shorts.comments, partialTop = height * 0.42f, onClose = { shorts.activePanel = null })
+                        else Box(Modifier.padding(start = margin.first).width(margin.second).padding(horizontal = 12.dp)) {
+                            CommentsPanel(shorts.comments, partialTop = height * 0.1f, onClose = { shorts.activePanel = null })
+                        }
+                    }
                 }
             }
+            ShortsPanel.Description -> {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val height = maxHeight
+                    val margin = shortsMargin(LocalWindowLayout.current, maxWidth, height)
+                    if (margin == null) ShortsDescriptionPanel(shorts, partialTop = height * 0.42f, onClose = { shorts.activePanel = null }, onChannel = onChannel, onOpenVideo = onOpenVideo, onSearch = onSearch)
+                    else Box(Modifier.padding(start = margin.first).width(margin.second).padding(horizontal = 12.dp)) {
+                        ShortsDescriptionPanel(shorts, partialTop = height * 0.1f, onClose = { shorts.activePanel = null }, onChannel = onChannel, onOpenVideo = onOpenVideo, onSearch = onSearch)
+                    }
+                }
             }
+            null -> Unit
         }
     }
 }
@@ -1392,7 +2178,10 @@ internal fun shortsMargin(window: WindowLayout, width: Dp, height: Dp): Pair<Dp,
 @Composable
 private fun ShortsPager(shorts: ShortsState, overlayBottom: Dp, barProgress: () -> Float) {
     val pager = rememberPagerState(initialPage = shorts.index.coerceIn(0, (shorts.items.size - 1).coerceAtLeast(0))) { shorts.items.size }
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { shorts.select(it) } }
+    // Switch as soon as the swipe crosses halfway (currentPage), not after the spring tail (settledPage),
+    // and lift the target page's preload cap as soon as dragging aims toward it.
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { shorts.select(it) } }
+    LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { shorts.anticipate(it) } }
     LaunchedEffect(shorts.pageRequest) {
         val page = shorts.pageRequest ?: return@LaunchedEffect
         shorts.pageRequest = null
@@ -1407,6 +2196,7 @@ private fun ShortsPager(shorts: ShortsState, overlayBottom: Dp, barProgress: () 
     ) { page -> ShortPage(shorts, page, overlayBottom, barProgress) }
 }
 
+@kotlin.OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProgress: () -> Float) {
     val item = shorts.items.getOrNull(page) ?: return
@@ -1426,8 +2216,8 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
             .background(Color.Black)
             .shortTaps(
                 page,
-                onTap = { if (shorts.index == page) shorts.togglePause() },
-                onDoubleTap = { at -> if (shorts.index == page && shorts.likeFromTap()) thumbs += TapThumb(at) },
+                onTap = { if (shorts.index == page && shorts.failed[item.id] == null) shorts.togglePause() },
+                onDoubleTap = { at -> if (shorts.index == page && shorts.failed[item.id] == null && shorts.likeFromTap()) thumbs += TapThumb(at) },
             ),
     ) {
         val wide = window.wide
@@ -1471,6 +2261,28 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
             if (reduced) tween(0) else spring(dampingRatio = 0.8f, stiffness = 900f),
             label = "shortScrub",
         )
+        val density = LocalDensity.current
+        var textBlockHeightPx by remember(page) { mutableIntStateOf(0) }
+        // Captions over the video: above the title block on phones so they never collide; near the
+        // video's bottom on wide windows where the title lives in the side margin.
+        if (onScreen) {
+            val captionBottom = if (wide) LineWideBottom + 24.dp
+            else overlayBottom + LineRoom + with(density) { textBlockHeightPx.toDp() } + 14.dp
+            Box(
+                Modifier
+                    .padding(start = videoStart)
+                    .width(videoWidth)
+                    .fillMaxHeight(),
+            ) {
+                CaptionLayer(
+                    cap = shorts.captions,
+                    isPlaying = { shorts.playing },
+                    positionMs = { shorts.currentPositionMs() },
+                    bottom = captionBottom,
+                    alpha = { 1f - swell },
+                )
+            }
+        }
         if (details != null) {
             val shade = LocalTextStyle.current.copy(shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 2f), 4f))
             // Wide: in the margin beside the short, a size up — the left one on a tablet (the glass bar
@@ -1480,7 +2292,18 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
                 window.foldX != null -> Modifier.fillMaxWidth().padding(start = videoWidth + 28.dp, end = 28.dp, bottom = overlayBottom + 8.dp)
                 else -> Modifier.width(videoStart).padding(start = 32.dp, end = 32.dp, bottom = 40.dp)
             }
-            Column(Modifier.align(Alignment.BottomStart).then(textPlace).graphicsLayer { alpha = 1f - swell }) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .then(textPlace)
+                    .onSizeChanged { textBlockHeightPx = it.height }
+                    .graphicsLayer { alpha = 1f - swell }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = onScreen,
+                    ) { shorts.openDescription() },
+            ) {
                 Text(details.item.channel, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = if (wide) 16.sp else 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shade)
                 if (details.item.title.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -1562,12 +2385,46 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
                 },
         )
         when {
-            failure != null -> Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.shorts_cant_play_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Spacer(Modifier.height(6.dp))
-                Text(failure, color = Ink.copy(alpha = 0.8f), fontSize = 13.5.sp, textAlign = TextAlign.Center)
+            failure != null -> {
+                val isBotCheck = shorts.failedBotCheck[item.id] == true
+                val context = LocalContext.current
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f)))
+                Column(Modifier.align(Alignment.Center).padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.shorts_cant_play_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Spacer(Modifier.height(6.dp))
+                    if (isBotCheck) {
+                        Text(stringResource(R.string.player_error_bot_check), color = Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(4.dp))
+                        Text(stringResource(YouTube.botCheckHintRes()), color = Ink.copy(alpha = 0.8f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+                    } else {
+                        Text(failure, color = Ink.copy(alpha = 0.8f), fontSize = 13.5.sp, textAlign = TextAlign.Center)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            Modifier.pressable(onClick = { shorts.retryShort(item.id) }).clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 9.dp),
+                        ) { Text(stringResource(R.string.shorts_try_again), color = Color(0xFF141414), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
+                        if (isBotCheck) {
+                            Box(
+                                Modifier.pressable(onClick = { shorts.openInYouTube(context, item.id) }).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 18.dp, vertical = 9.dp),
+                            ) { Text(stringResource(R.string.video_open_in_youtube), color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
+                        }
+                    }
+                }
             }
-            onScreen && shorts.buffering -> CircularProgressIndicator(color = Ink, strokeWidth = 3.dp, modifier = Modifier.align(Alignment.Center).size(36.dp))
+            onScreen && shorts.buffering -> Column(Modifier.align(Alignment.Center).padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Ink, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
+                if (BotCheck.waiting == item.id) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        stringResource(R.string.video_bot_check_waiting),
+                        color = Ink.copy(alpha = 0.85f), fontSize = 13.sp, textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
         val pausedAlpha by animateFloatAsState(if (onScreen && shorts.userPaused) 1f else 0f, tween(160), label = "shortPaused")
         Icon(
@@ -1920,6 +2777,9 @@ fun ShortsBar(
                     }
                 }
             }
+            GlassSlot(g, g.toolCenterX(4), slot, progress, piece = { g.right(it) }, follow = onPill, appear = tool(4), enabled = live, description = stringResource(R.string.shorts_more), onClick = shorts::toggleOptionsMenu) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+            }
         }
     }
 }
@@ -1997,7 +2857,7 @@ private class GlassGeometry(val w: Float, val h: Float, density: Density) {
 
     val centerY get() = h - h2 / 2f
     val backCenterX get() = x0 + cw / 2f
-    val slotWidth get() = (pw - 2 * inset) / 4f
+    val slotWidth get() = (pw - 2 * inset) / 5f
     fun toolCenterX(k: Int) = pillLeft + inset + (k + 0.5f) * slotWidth
 
     fun split(p: Float) = decel(ramp(p, 0.04f, 0.66f))
@@ -2121,7 +2981,7 @@ fun ShortsChannelMenu(shorts: ShortsState, bottom: Dp, onChannel: (String) -> Un
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false).consume()
-                        shorts.channelMenu = false
+                        shorts.activeMenu = null
                         do {
                             val event = awaitPointerEvent()
                             event.changes.forEach { it.consume() }
@@ -2130,7 +2990,7 @@ fun ShortsChannelMenu(shorts: ShortsState, bottom: Dp, onChannel: (String) -> Un
                 },
             )
         }
-        // Right edge on the pill's: the bar's ‹ + gap + pill, centred in the tab bar's slot.
+        // Right edge aligned with the pill's.
         val slot = minOf(maxWidth - 32.dp, NavWidth)
         val group = BackWidth + GlassGap + minOf(PillWidth, slot - BackWidth - GlassGap)
         val end = (maxWidth - group) / 2
@@ -2146,8 +3006,8 @@ fun ShortsChannelMenu(shorts: ShortsState, bottom: Dp, onChannel: (String) -> Un
                     val k = 0.82f + 0.18f * shown
                     scaleX = k
                     scaleY = k
-                    // Grows out of the channel button (bottom right).
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.86f, 1.15f)
+                    // Grows out of the channel button (slot 3 of 5).
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.70f, 1.15f)
                 }
                 .drawBehind {
                     val r = with(density) { 24.dp.toPx() }
@@ -2198,14 +3058,281 @@ fun ShortsChannelMenu(shorts: ShortsState, bottom: Dp, onChannel: (String) -> Un
                 } else null,
             ) {
                 shorts.toggleSubscribe()
-                shorts.channelMenu = false
+                shorts.activeMenu = null
             }
             MenuRow(icon = Icons.Rounded.AccountCircle, label = stringResource(R.string.shorts_go_to_channel), enabled = open) {
-                shorts.channelMenu = false
+                shorts.activeMenu = null
                 details?.item?.channelUrl?.let(onChannel) ?: shorts.onMessage(str(R.string.shorts_channel_unavailable))
             }
         }
     }
+}
+
+/**
+ * The ⋮ button's frosted-glass card (GitHub #105): Description, Quality, and Captions, matching
+ * [ShortsChannelMenu]'s frosted surface and rising from the pill's right end.
+ */
+@Composable
+fun ShortsOptionsMenu(shorts: ShortsState, bottom: Dp) {
+    val reduced = rememberReducedMotion()
+    val open = shorts.optionsMenu
+    val shown by animateFloatAsState(
+        if (open) 1f else 0f,
+        if (reduced) tween(0) else if (open) androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 700f) else tween(140),
+        label = "optionsMenu",
+    )
+    if (!open && shown <= 0f) return
+    val density = LocalDensity.current
+    val cap = shorts.captions
+    val captionsNote = when {
+        cap.tracks.isEmpty() -> stringResource(R.string.shorts_captions_unavailable)
+        cap.on -> cap.choice?.label.orEmpty()
+        else -> stringResource(R.string.video_captions_off)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (open) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false).consume()
+                        shorts.activeMenu = null
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    }
+                },
+            )
+        }
+        val slot = minOf(maxWidth - 32.dp, NavWidth)
+        val group = BackWidth + GlassGap + minOf(PillWidth, slot - BackWidth - GlassGap)
+        val end = (maxWidth - group) / 2
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        Column(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = end, bottom = bottom)
+                .width(OptionsMenuWidth)
+                .onGloballyPositioned { origin = it.positionInRoot() }
+                .graphicsLayer {
+                    alpha = shown.coerceIn(0f, 1f)
+                    val k = 0.82f + 0.18f * shown
+                    scaleX = k
+                    scaleY = k
+                    transformOrigin = TransformOrigin(0.90f, 1.15f)
+                }
+                .drawBehind {
+                    val r = with(density) { 24.dp.toPx() }
+                    val shape = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r))) }
+                    drawFrost(shape, shorts.framesUnder(origin, size), origin, 1f, MenuTint)
+                }
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                .padding(vertical = 8.dp),
+        ) {
+            MenuRow(
+                icon = Icons.Rounded.Description,
+                label = stringResource(R.string.shorts_description),
+                enabled = open,
+            ) { shorts.openDescription() }
+            MenuRow(
+                icon = Icons.Rounded.Tune,
+                label = stringResource(R.string.video_quality),
+                enabled = open,
+                trailing = {
+                    Text(
+                        shorts.currentQualitySummary(),
+                        color = Ink.copy(alpha = 0.72f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                },
+            ) { shorts.openQualitySheet() }
+            MenuRow(
+                icon = Icons.Rounded.ClosedCaption,
+                label = stringResource(R.string.video_captions),
+                enabled = open,
+                trailing = {
+                    Text(
+                        captionsNote,
+                        color = Ink.copy(alpha = if (cap.on) 0.95f else 0.65f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                },
+            ) { shorts.openCaptionsSheet() }
+        }
+    }
+}
+
+private val OptionsMenuWidth = 252.dp
+
+/**
+ * Draggable description panel for Shorts (GitHub #105), reusing [PlayerPanel] like [CommentsPanel]:
+ * full title, likes / views / upload date, tappable channel row, and clickable description links.
+ */
+@Composable
+private fun ShortsDescriptionPanel(
+    shorts: ShortsState,
+    partialTop: Dp,
+    onClose: () -> Unit,
+    onChannel: (String) -> Unit,
+    onOpenVideo: (VideoItem, Long?) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val id = shorts.current?.id
+    val details = id?.let { shorts.details[it] }
+    val loading = id != null && shorts.detailsLoadingFor == id
+    val onLink: (String) -> Unit = remember(id, context, onChannel, onOpenVideo, onSearch) {
+        { url ->
+            when (val target = linkTarget(url, id)) {
+                is LinkTarget.Seek -> { onClose(); shorts.seekTo(target.ms) }
+                is LinkTarget.Video -> {
+                    onClose()
+                    onOpenVideo(
+                        VideoItem(
+                            id = target.id, title = "", channel = "", channelUrl = null,
+                            thumbnail = "https://i.ytimg.com/vi/${target.id}/hqdefault.jpg", avatar = null,
+                            durationSec = 0, views = -1, uploaded = null,
+                        ),
+                        linkStartMs(url),
+                    )
+                }
+                is LinkTarget.Channel -> { onClose(); onChannel(target.url) }
+                is LinkTarget.Search -> { onClose(); onSearch(target.query) }
+                is LinkTarget.Web -> try {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(target.url))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                } catch (_: android.content.ActivityNotFoundException) {
+                    shorts.onMessage(str(R.string.settings_no_app))
+                }
+            }
+        }
+    }
+    PlayerPanel(
+        partialTop = partialTop,
+        onClose = onClose,
+        closeLabel = stringResource(R.string.shorts_description_close),
+        title = {
+            Text(
+                stringResource(R.string.shorts_description),
+                fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        },
+    ) { listModifier ->
+        Column(listModifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            if (details != null) {
+                if (details.item.title.isNotBlank()) {
+                    Text(details.item.title, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, lineHeight = 23.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
+                val stats = listOfNotNull(
+                    details.likes.takeIf { it > 0 }?.let { plural(R.plurals.player_likes, compactQuantity(it), formatCount(it)) },
+                    details.item.views.takeIf { it >= 0 }?.let { viewsLine(it) },
+                    details.item.uploaded?.takeIf { it.isNotBlank() },
+                ).joinDots()
+                if (stats.isNotEmpty()) {
+                    Text(stats, color = c.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(14.dp))
+                }
+                if (details.item.channel.isNotBlank()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.surfaceContainer)
+                            .pressable(pressedScale = 0.98f) {
+                                details.item.channelUrl?.let { url -> onClose(); onChannel(url) }
+                                    ?: shorts.onMessage(str(R.string.shorts_channel_unavailable))
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ChannelAvatar(details.item.avatar, details.item.channel, size = 34)
+                        Spacer(Modifier.width(12.dp))
+                        Text(details.item.channel, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                when {
+                    details.description.text.isNotBlank() -> LinkedText(
+                        details.description,
+                        onLink = onLink,
+                        color = c.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    loading -> Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), Alignment.Center) {
+                        CircularProgressIndicator(color = c.primary, strokeWidth = 3.dp, modifier = Modifier.size(26.dp))
+                    }
+                    else -> Text(stringResource(R.string.shorts_no_description), color = c.onSurfaceVariant, fontSize = 14.sp)
+                }
+            } else {
+                Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = c.primary, strokeWidth = 3.dp, modifier = Modifier.size(26.dp))
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        }
+    }
+}
+
+/** Quality picker sheet for Shorts (GitHub #105), reusing [QualityRow] and [qualityTag]. */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ShortsQualitySheet(shorts: ShortsState, onDismiss: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val id = shorts.current?.id ?: return
+    val details = shorts.details[id]
+    val chosen = shorts.qualityHeight
+    val playingNow = (shorts.decodedHeights[id]?.let { "${it}p" } ?: details?.quality)
+        ?.let { " · " + stringResource(R.string.video_quality_auto_playing, it) }
+        .orEmpty()
+    val loading = shorts.detailsLoadingFor == id && details?.qualities.isNullOrEmpty()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surfaceContainerLow,
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(
+                stringResource(R.string.video_quality),
+                fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+            )
+            QualityRow(
+                stringResource(R.string.video_quality_auto),
+                stringResource(R.string.shorts_quality_auto_best) + playingNow,
+                chosen == null,
+            ) { shorts.setQuality(null); onDismiss() }
+            if (loading) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = c.primary, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
+                }
+            } else {
+                details?.qualities.orEmpty().forEach { h ->
+                    QualityRow("${h}p", qualityTag(h), chosen == h) { shorts.setQuality(h); onDismiss() }
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+/** Captions picker sheet for Shorts (GitHub #105), delegating to the shared [CaptionsSheet]. */
+@Composable
+fun ShortsCaptionsSheet(shorts: ShortsState, onDismiss: () -> Unit) {
+    CaptionsSheet(cap = shorts.captions, onDismiss = onDismiss, onTranscript = null)
 }
 
 private val MenuWidth = 228.dp
