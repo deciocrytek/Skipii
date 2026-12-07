@@ -10,6 +10,8 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.27
+
 ### New
 - **Search history sync.** Signed in, your recent searches sync with your Google account's YouTube search history, and removing or clearing them updates your account too.
 
