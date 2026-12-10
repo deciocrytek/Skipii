@@ -119,7 +119,7 @@ class FeedState(
     fun olderThan(ms: Long) = landedAt != 0L && android.os.SystemClock.elapsedRealtime() - landedAt > ms
 
     /** Pull/button refresh: reloads what's shown, the chosen chip's feed included. */
-    fun refresh() = load(fresh = true)
+    fun refresh(silent: Boolean = false) = load(fresh = true, silent = silent)
 
     /**
      * Shows [pick]'s feed from its first page. The plain chip ("All"), or the chip already
@@ -136,10 +136,10 @@ class FeedState(
      * [fresh]: a refresh of a fresh-on-refresh feed reads on to unseen videos. A chip's feed is
      * a continuation of the plain one, so its first page is the loader's page for its token.
      */
-    private fun load(fresh: Boolean) {
+    private fun load(fresh: Boolean, silent: Boolean = false) {
         loaded = true
         loading = true
-        refreshing = videos.isNotEmpty()
+        refreshing = !silent && videos.isNotEmpty()
         error = null
         job?.cancel()
         val pick = chip
@@ -294,6 +294,8 @@ class LibraryData(scope: CoroutineScope, context: Context) {
     private var channelsJob: Job? = null
     /** Subscriptions has been on screen since it was last (re)loaded. */
     private var subscriptionsShown = false
+    /** [WatchHistorySync.version] at the last history load; -1 before any load. */
+    private var historyVersionLoaded = -1
 
     /** Once per session (the kept row shows meanwhile); again only after [reset]. */
     fun ensureChannels() {
@@ -338,11 +340,34 @@ class LibraryData(scope: CoroutineScope, context: Context) {
         if (subscriptions.olderThan(STALE_AHEAD_MS)) subscriptions.refresh() else subscriptions.ensureLoaded()
     }
 
+    /**
+     * Library or History is on screen: load history, or refresh it quietly when Skipii recorded
+     * a newly watched video since the last load (#115).
+     */
+    fun showHistory() {
+        if (history.loading) return
+        val current = WatchHistorySync.version
+        val failed = history.error != null && history.videos.isEmpty()
+        if (history.waiting || failed) {
+            historyVersionLoaded = current
+            history.refresh()
+        } else if (historyVersionLoaded != current) {
+            historyVersionLoaded = current
+            history.refresh(silent = true)
+        }
+    }
+
+    /** Explicit pull-to-refresh on Library. */
+    fun refreshHistory() {
+        historyVersionLoaded = WatchHistorySync.version
+        history.refresh()
+    }
+
     fun playlistFeed(id: String) = FeedState(scope) { InnerTube.playlist(id, it) }
 
     fun reset() {
         home.reset(); subscriptions.reset(); history.reset()
-        channelsJob?.cancel(); channelsJob = null; subscriptionsShown = false
+        channelsJob?.cancel(); channelsJob = null; subscriptionsShown = false; historyVersionLoaded = -1
         channels = emptyList(); playlists = emptyList()
         prefs.edit().remove(KEY_CHANNELS).apply()
     }

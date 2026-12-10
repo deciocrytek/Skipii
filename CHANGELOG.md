@@ -10,6 +10,14 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.28
+
+### New
+- **Launchii left-page Home feed.** Exposes a read-only Home feed provider so Launchii can show your signed-in Skipii recommendations, category chips, and watch progress right on the left Home page and open videos straight into Skipii.
+
+### Fixed
+- **Videos watched in Skipii show up in History again.** YouTube started rejecting watch-history player requests that lacked a live player timestamp, so videos watched in Skipii weren't being added to your YouTube history; pings now also go through `www.youtube.com` so DNS ad-blockers can't drop them, and Library and History refresh automatically after you watch a video (thanks Rose7188, GitHub #115).
+
 ## 0.6.27
 
 ### New

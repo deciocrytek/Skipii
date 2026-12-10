@@ -833,7 +833,7 @@ fun SkipiiApp() {
             exit = if (reduced) fadeOut(snap()) else slideOutHorizontally(tween(300, easing = Motion.Emphasized)) { it } + fadeOut(tween(220)),
         ) {
             Box(Modifier.tvPage(toRail = true)) {
-                HistoryScreen(lib.history, contentPadding, onBack = { openHistory = false }, onOpen = player::open)
+                HistoryScreen(lib.history, contentPadding, onBack = { openHistory = false }, onOpen = player::open, onShow = lib::showHistory)
             }
         }
 

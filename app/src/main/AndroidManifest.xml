@@ -170,6 +170,11 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_search_info" />
         </receiver>
         <receiver android:name=".WidgetControlsReceiver" android:exported="false" />
+        <!-- Read-only Home feed IPC provider for Launchii's minus-one page -->
+        <provider
+            android:name=".HomeFeedProvider"
+            android:authorities="com.skipii.homefeed"
+            android:exported="true" />
         <!-- Downloads run as a WorkManager foreground job (Android 14+ wants its type). -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

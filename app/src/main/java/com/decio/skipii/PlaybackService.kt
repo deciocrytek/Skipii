@@ -493,7 +493,8 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private var videoId: String? = null
-    private var session: InnerTube.WatchSession? = null
+    /** Per-viewing session holder written on [io] by `startWatch`, read by subsequent pings on the same thread. */
+    private var sessionRef: java.util.concurrent.atomic.AtomicReference<InnerTube.WatchSession?>? = null
     private var startedAt = 0L
     /** Stretches played since the last ping, in seconds of the video. */
     private val starts = ArrayList<Double>()
@@ -514,17 +515,11 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
         if (id == videoId) return
         finish()
         videoId = id
-        if (id == null || !Account.signedIn) return
-        startedAt = android.os.SystemClock.elapsedRealtime()
+        if (id == null) return
         live = StreamCache.isLive(id)
-        if (player.isPlaying && !live) startStretch()
-        // The account of whoever is watching now, even if people switch before this runs (People.kt).
-        val jar = Account.jar
-        io.execute {
-            val started = runCatching { InnerTube.startWatch(id, jar) }
-                .onFailure { AppLog.w("Skipii", "watch start for $id", it) }.getOrNull()
-            main.post { if (videoId == id) session = started }
-        }
+        // Wait until playback actually starts so a restored paused session or failed load isn't marked watched;
+        // seamless queue advances are already playing here.
+        if (player.isPlaying) beginWatch()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -535,10 +530,11 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
             starts.clear(); ends.clear()
             main.removeCallbacks(tick)
         }
-        if (videoId == null || !Account.signedIn || live) return
+        if (videoId == null) return
         if (isPlaying) {
-            startStretch()
-        } else {
+            if (sessionRef == null) beginWatch()
+            else if (!live && Account.signedIn) startStretch()
+        } else if (!live && sessionRef != null) {
             endStretch(player.currentPosition)
             send(playing = false, final = false)
         }
@@ -558,10 +554,26 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
         stretchFrom = null
         send(playing = false, final = true)
         videoId = null
-        session = null
+        sessionRef = null
         starts.clear(); ends.clear()
         pings = 0
         live = false
+    }
+
+    private fun beginWatch() {
+        val id = videoId ?: return
+        if (sessionRef != null || !Account.signedIn) return
+        startedAt = android.os.SystemClock.elapsedRealtime()
+        if (!live) startStretch()
+        // The account of whoever is watching now, even if people switch before this runs (People.kt).
+        val jar = Account.jar
+        val ref = java.util.concurrent.atomic.AtomicReference<InnerTube.WatchSession?>(null)
+        sessionRef = ref
+        io.execute {
+            val started = runCatching { InnerTube.startWatch(id, jar) }
+                .onFailure { AppLog.w("Skipii", "watch start for $id", it) }.getOrNull()
+            ref.set(started)
+        }
     }
 
     private fun startStretch() {
@@ -590,18 +602,19 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
         schedule()
     }
 
-    /** Sends what has been played since the last ping (kept for later until the session exists). */
+    /** Sends what has been played since the last ping (runs after `startWatch` on the same [io] thread). */
     private fun send(playing: Boolean, final: Boolean) {
         if (live) return
-        val s = session ?: return
+        val ref = sessionRef ?: return
         if (starts.isEmpty() && !final) return
         pings++
-        val position = player.currentPosition / 1000.0
-        val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000.0
+        val position = player.currentPosition.coerceAtLeast(0L) / 1000.0
+        val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L) / 1000.0
         val st = starts.toList()
         val et = ends.toList()
         starts.clear(); ends.clear()
         io.execute {
+            val s = ref.get() ?: return@execute
             runCatching { InnerTube.pingWatchtime(s, position, st, et, playing, elapsed, final) }
                 .onFailure { AppLog.w("Skipii", "watch time for ${s.videoId}", it) }
         }

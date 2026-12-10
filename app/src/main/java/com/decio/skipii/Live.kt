@@ -82,7 +82,7 @@ object LiveSchedule {
 
     /** One anonymous `player` request (WEB): no streams are asked for, only the stream's state. */
     suspend fun status(id: String): LiveStatus = withContext(Dispatchers.IO) {
-        parseStatus(InnerTube.post("player", JSONObject().put("videoId", id), anonymous = true))
+        parseStatus(InnerTube.fetchPlayer(id, anonymous = true))
     }
 
     /**

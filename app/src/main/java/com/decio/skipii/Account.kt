@@ -3,6 +3,7 @@ package com.decio.skipii
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -242,7 +243,7 @@ object Account {
     fun copySession(context: Context, fromId: String, toId: String, channel: YouTubeChannel) {
         val from = SecureStore(context, People.fileFor(fromId, "account"))
         val to = SecureStore(context, People.fileFor(toId, "account"))
-        listOf(KEY_COOKIES, KEY_CLIENT_VERSION, KEY_VISITOR, KEY_GL, KEY_CONFIG_AT).forEach { to.put(it, from.get(it)) }
+        listOf(KEY_COOKIES, KEY_CLIENT_VERSION, KEY_VISITOR, KEY_GL, KEY_STS, KEY_CONFIG_AT).forEach { to.put(it, from.get(it)) }
         to.put(KEY_PAGE_ID, channel.pageId)
         to.put(KEY_AUTH_USER, channel.authUser.toString())
         to.put(KEY_NAME, channel.name); to.put(KEY_HANDLE, channel.handle); to.put(KEY_AVATAR, channel.photo)
@@ -276,6 +277,7 @@ object Account {
     internal const val KEY_CLIENT_VERSION = "client_version"
     internal const val KEY_VISITOR = "visitor"
     internal const val KEY_GL = "gl"
+    internal const val KEY_STS = "sts"
     internal const val KEY_CONFIG_AT = "config_at"
     internal const val KEY_PAGE_ID = "page_id"
     internal const val KEY_AUTH_USER = "auth_user"
@@ -302,6 +304,10 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
     @Volatile
     var gl: String? = null
         private set
+    /** YouTube's web player signature timestamp (`STS` in ytcfg), required by WEB `player` for `playbackTracking`. */
+    @Volatile
+    var signatureTimestamp: Int? = null
+        private set
     /** Epoch ms when [refreshClientConfig] last succeeded; 0 if never refreshed. */
     @Volatile
     var configRefreshedAt: Long = 0L
@@ -321,6 +327,7 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
         store?.get(Account.KEY_CLIENT_VERSION)?.let { clientVersion = it }
         visitorData = store?.get(Account.KEY_VISITOR)
         gl = store?.get(Account.KEY_GL)
+        signatureTimestamp = store?.get(Account.KEY_STS)?.toIntOrNull()
         configRefreshedAt = store?.get(Account.KEY_CONFIG_AT)?.toLongOrNull() ?: 0L
         pageId = store?.get(Account.KEY_PAGE_ID)
         authUser = store?.get(Account.KEY_AUTH_USER)?.toIntOrNull() ?: 0
@@ -364,6 +371,7 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
         clientVersion = Account.FALLBACK_CLIENT_VERSION
         visitorData = null
         gl = null
+        signatureTimestamp = null
         configRefreshedAt = 0L
         pageId = null
         authUser = 0
@@ -387,6 +395,7 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
             Regex("\"LOGGED_IN\":(true|false)").find(html)?.groupValues?.get(1)?.let { loggedIn = it == "true" }
             Regex("\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { clientVersion = it }
             Regex("\"GL\":\"([A-Z]{2})\"").find(html)?.groupValues?.get(1)?.let { gl = it }
+            parseSignatureTimestamp(html)?.let { signatureTimestamp = it }
             // Never overwrite a signed-in visitorData with a logged-out one.
             if (!hasCookies || loggedIn != false || visitorData == null) {
                 Regex("\"VISITOR_DATA\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { visitorData = it }
@@ -396,14 +405,15 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
         store?.put(Account.KEY_CLIENT_VERSION, clientVersion)
         store?.put(Account.KEY_VISITOR, visitorData)
         store?.put(Account.KEY_GL, gl)
+        store?.put(Account.KEY_STS, signatureTimestamp?.toString())
         store?.put(Account.KEY_CONFIG_AT, configRefreshedAt.toString())
         loggedIn
     }.getOrNull()
 
-    /** Refreshes clientVersion / GL / visitorData if missing or older than 24 h (at most one in flight). */
+    /** Refreshes clientVersion / GL / STS / visitorData if missing or older than 24 h (at most one in flight). */
     internal fun refreshClientConfigIfDue() {
         val now = System.currentTimeMillis()
-        val stale = gl == null || clientVersion == Account.FALLBACK_CLIENT_VERSION || (now - configRefreshedAt) > CONFIG_TTL_MS
+        val stale = gl == null || signatureTimestamp == null || clientVersion == Account.FALLBACK_CLIENT_VERSION || (now - configRefreshedAt) > CONFIG_TTL_MS
         if (!stale || !refreshingConfig.compareAndSet(false, true)) return
         try {
             refreshClientConfig()
@@ -494,6 +504,32 @@ class AccountJar internal constructor(internal val store: SecureStore?) {
             val upper = code.uppercase(java.util.Locale.US)
             return if (upper.length == 2 && upper.all { it in 'A'..'Z' }) upper else "US"
         }
+
+        /** Reads YouTube's player signature timestamp (`"STS":20795` or `"STS":20793001`) from ytcfg HTML. */
+        internal fun parseSignatureTimestamp(html: String): Int? =
+            Regex("\"STS\":(\\d+)").find(html)?.groupValues?.get(1)?.toIntOrNull()
+    }
+}
+
+/**
+ * Tracks when Skipii has recorded a video in YouTube watch history so Library and History
+ * refresh automatically instead of showing a stale pre-watch list (#115).
+ */
+object WatchHistorySync {
+    var version by mutableIntStateOf(0)
+        private set
+
+    fun noteRecorded() {
+        val looper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
+        if (looper != null && looper != android.os.Looper.myLooper()) {
+            android.os.Handler(looper).post { version++ }
+        } else {
+            version++
+        }
+    }
+
+    internal fun resetForTest() {
+        version = 0
     }
 }
 
@@ -1346,16 +1382,65 @@ object InnerTube {
     /** One video being watched: the tracking URL for its watch-time pings. */
     class WatchSession(val videoId: String, val watchtimeUrl: String, val cpn: String, val jar: AccountJar)
 
+    internal fun playerBody(videoId: String, signatureTimestamp: Int?): JSONObject = JSONObject()
+        .put("videoId", videoId)
+        .put("contentCheckOk", true)
+        .put("racyCheckOk", true)
+        .apply {
+            if (signatureTimestamp != null) {
+                put(
+                    "playbackContext",
+                    JSONObject().put(
+                        "contentPlaybackContext",
+                        JSONObject()
+                            .put("html5Preference", "HTML5_PREF_WANTS")
+                            .put("signatureTimestamp", signatureTimestamp),
+                    ),
+                )
+            }
+        }
+
+    /**
+     * Fetches the web `player` response for [videoId]. YouTube rejects WEB `player` calls without
+     * a current `signatureTimestamp` (`STS`) as `UNPLAYABLE` ("The page needs to be reloaded.")
+     * and omits `playbackTracking`, so missing or rejected timestamps trigger one config refresh (#115).
+     */
+    internal fun fetchPlayer(videoId: String, jar: AccountJar = Account.jar, anonymous: Boolean = false): JSONObject {
+        var refreshed = false
+        if (jar.signatureTimestamp == null) {
+            jar.refreshClientConfig()
+            refreshed = true
+        }
+        val first = post("player", playerBody(videoId, jar.signatureTimestamp), anonymous = anonymous, jar = jar)
+        val status = first.optJSONObject("playabilityStatus")?.optString("status")
+        val needsRetry = first.optJSONObject("playbackTracking") == null && (status == "UNPLAYABLE" || status == "ERROR")
+        if (needsRetry && !refreshed) {
+            jar.refreshClientConfig()
+            return post("player", playerBody(videoId, jar.signatureTimestamp), anonymous = anonymous, jar = jar)
+        }
+        return first
+    }
+
     /**
      * Starts watching [videoId] on the account, as the web player does: fetch the signed-in
      * player response and ping its playback URL, which puts the video in watch history.
      * Returns the session for [pingWatchtime], or null if YouTube gave no tracking URLs.
      */
     fun startWatch(videoId: String, jar: AccountJar = Account.jar): WatchSession? {
-        val tracking = post("player", JSONObject().put("videoId", videoId), jar = jar).optJSONObject("playbackTracking") ?: return null
+        val answer = fetchPlayer(videoId, jar = jar)
+        val tracking = answer.optJSONObject("playbackTracking")
+        if (tracking == null) {
+            val ps = answer.optJSONObject("playabilityStatus")
+            AppLog.w("Skipii", "watch start for $videoId: no playbackTracking (status=${ps?.optString("status")}, reason=${ps?.optString("reason")})")
+            return null
+        }
         val cpn = (1..16).map { CPN_ALPHABET[Random.nextInt(CPN_ALPHABET.length)] }.joinToString("")
-        tracking.optJSONObject("videostatsPlaybackUrl")?.optString("baseUrl")?.ifBlank { null }?.let { base ->
-            ping(base, "ver=2&cpn=$cpn", jar)
+        val playbackUrl = tracking.optJSONObject("videostatsPlaybackUrl")?.optString("baseUrl")?.ifBlank { null }
+        if (playbackUrl != null) {
+            ping(playbackUrl, playbackPingQuery(cpn, jar.effectiveGl(), jar.clientVersion), jar)
+            WatchHistorySync.noteRecorded()
+        } else {
+            AppLog.w("Skipii", "watch start for $videoId: playbackTracking had no videostatsPlaybackUrl")
         }
         val watchtime = tracking.optJSONObject("videostatsWatchtimeUrl")?.optString("baseUrl")?.ifBlank { null } ?: return null
         return WatchSession(videoId, watchtime, cpn, jar)
@@ -1368,28 +1453,80 @@ object InnerTube {
      * recommendations are built on this watch time.
      */
     fun pingWatchtime(session: WatchSession, positionSec: Double, starts: List<Double>, ends: List<Double>, playing: Boolean, elapsedSec: Double, final: Boolean) {
-        fun f(x: Double) = String.format(java.util.Locale.US, "%.3f", x)
-        val rt = f(elapsedSec)
-        val query = buildString {
-            append("ver=2&cpn=").append(session.cpn)
-            append("&cmt=").append(f(positionSec))
-            append("&st=").append(starts.joinToString(",") { f(it) })
-            append("&et=").append(ends.joinToString(",") { f(it) })
-            append("&state=").append(if (playing) "playing" else "paused")
-            append("&rt=").append(rt).append("&rtn=").append(rt).append("&rti=").append(elapsedSec.toInt())
-            append("&lact=").append(Random.nextInt(800, 4000))
-            append("&volume=100&muted=0&fs=0&hl=en_US&cr=").append(session.jar.effectiveGl()).append("&c=WEB&cver=").append(session.jar.clientVersion)
-            if (final) append("&final=1")
-        }
+        val query = watchtimePingQuery(
+            cpn = session.cpn,
+            positionSec = positionSec,
+            starts = starts,
+            ends = ends,
+            playing = playing,
+            elapsedSec = elapsedSec,
+            final = final,
+            gl = session.jar.effectiveGl(),
+            clientVersion = session.jar.clientVersion,
+        )
         ping(session.watchtimeUrl, query, session.jar)
     }
 
+    /** Rewrites `s.youtube.com` to `www.youtube.com` so DNS ad-blockers can't silently drop watch-history pings. */
+    internal fun statsPingUrl(base: String, query: String): String {
+        val normalized = if (base.startsWith("https://s.youtube.com/")) {
+            "https://www.youtube.com/" + base.removePrefix("https://s.youtube.com/")
+        } else {
+            base
+        }
+        return normalized + (if ('?' in normalized) "&" else "?") + query
+    }
+
+    internal fun playbackPingQuery(cpn: String, gl: String, clientVersion: String, lactMs: Int = Random.nextInt(800, 4000)): String = buildString {
+        append("ver=2&cpn=").append(cpn)
+        append("&cmt=0.000&rt=0.000&rtn=0&fs=0&volume=100&muted=0")
+        append("&lact=").append(lactMs)
+        append("&hl=en_US&cr=").append(gl)
+        append("&c=WEB&cver=").append(clientVersion)
+    }
+
+    internal fun watchtimePingQuery(
+        cpn: String,
+        positionSec: Double,
+        starts: List<Double>,
+        ends: List<Double>,
+        playing: Boolean,
+        elapsedSec: Double,
+        final: Boolean,
+        gl: String,
+        clientVersion: String,
+        lactMs: Int = Random.nextInt(800, 4000),
+    ): String {
+        fun f(x: Double) = String.format(java.util.Locale.US, "%.3f", x)
+        val rt = f(elapsedSec)
+        return buildString {
+            append("ver=2&cpn=").append(cpn)
+            append("&cmt=").append(f(positionSec))
+            if (starts.isNotEmpty() && starts.size == ends.size) {
+                append("&st=").append(starts.joinToString(",") { f(it) })
+                append("&et=").append(ends.joinToString(",") { f(it) })
+            }
+            append("&state=").append(if (playing) "playing" else "paused")
+            append("&rt=").append(rt).append("&rtn=").append(rt).append("&rti=").append(elapsedSec.toInt())
+            append("&lact=").append(lactMs)
+            append("&volume=100&muted=0&fs=0&hl=en_US&cr=").append(gl).append("&c=WEB&cver=").append(clientVersion)
+            if (final) append("&final=1")
+        }
+    }
+
     private fun ping(base: String, query: String, jar: AccountJar) {
-        val request = Request.Builder().url(base + (if ('?' in base) "&" else "?") + query)
+        val request = Request.Builder().url(statsPingUrl(base, query))
             .header("User-Agent", Net.USER_AGENT)
             .header("Cookie", jar.cookieHeader())
+            .header("Origin", Account.ORIGIN)
             .header("Referer", Account.ORIGIN + "/")
-            .apply { jar.identify(this) }
+            .apply {
+                jar.authorization()?.let { header("Authorization", it) }
+                jar.visitorData?.let { header("X-Goog-Visitor-Id", it) }
+                jar.identify(this)
+            }
+            .header("X-Youtube-Client-Name", "1")
+            .header("X-Youtube-Client-Version", jar.clientVersion)
             .build()
         Net.client.newCall(request).execute().use { r ->
             jar.absorbSetCookies(r.headers("Set-Cookie"))

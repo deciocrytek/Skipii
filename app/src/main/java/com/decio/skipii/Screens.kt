@@ -432,9 +432,10 @@ fun LibraryScreen(
     scrollToTop: Int = 0,
 ) {
     val signedIn = Account.signedIn
-    LaunchedEffect(signedIn) {
+    val historyVersion = WatchHistorySync.version
+    LaunchedEffect(signedIn, historyVersion) {
         if (signedIn) {
-            lib.history.ensureLoaded()
+            lib.showHistory()
             if (lib.playlists.isEmpty()) lib.loadPlaylists()
         }
     }
@@ -445,7 +446,7 @@ fun LibraryScreen(
         PullToRefresh(
             enabled = signedIn,
             refreshing = lib.history.refreshing,
-            onRefresh = { lib.history.refresh(); lib.loadPlaylists() },
+            onRefresh = { lib.refreshHistory(); lib.loadPlaylists() },
             topPadding = top,
         ) {
         // Resolved here: the list's builder below isn't composable.
@@ -706,8 +707,9 @@ fun HistoryScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpen: (VideoItem) -> Unit,
+    onShow: () -> Unit = { feed.ensureLoaded() },
 ) {
-    LaunchedEffect(Unit) { feed.ensureLoaded() }
+    LaunchedEffect(Unit) { onShow() }
     // YouTube's own history search (recent history only, said under the field): applied 400 ms after typing
     // stops, or at once on the keyboard's Search.
     var query by rememberSaveable { mutableStateOf("") }

@@ -158,4 +158,64 @@ class ProblemReportsFixTest {
             BackgroundPlay.set(original)
         }
     }
+
+    @Test
+    fun watchHistoryPlayerRequestAndPingFormatting() {
+        // ytcfg STS parsing (5-digit and 8-digit forms).
+        assertEquals(20795, AccountJar.parseSignatureTimestamp("""ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261206.00.00","STS":20795,"GL":"US"})"""))
+        assertEquals(20793001, AccountJar.parseSignatureTimestamp("""{"STS":20793001}"""))
+        assertNull(AccountJar.parseSignatureTimestamp("""{"GL":"US"}"""))
+
+        // WEB player body includes signatureTimestamp + content/racy flags so YouTube returns playbackTracking (#115).
+        val withSts = InnerTube.playerBody("dQw4w9WgXcQ", 20793001)
+        assertEquals("dQw4w9WgXcQ", withSts.getString("videoId"))
+        assertTrue(withSts.getBoolean("contentCheckOk"))
+        assertTrue(withSts.getBoolean("racyCheckOk"))
+        val cpc = withSts.getJSONObject("playbackContext").getJSONObject("contentPlaybackContext")
+        assertEquals(20793001, cpc.getInt("signatureTimestamp"))
+        assertEquals("HTML5_PREF_WANTS", cpc.getString("html5Preference"))
+        assertFalse(InnerTube.playerBody("dQw4w9WgXcQ", null).has("playbackContext"))
+
+        // s.youtube.com is rewritten to www.youtube.com so DNS ad-blockers can't drop watch history pings.
+        assertEquals(
+            "https://www.youtube.com/api/stats/playback?docid=abc&ver=2&cpn=xyz",
+            InnerTube.statsPingUrl("https://s.youtube.com/api/stats/playback?docid=abc", "ver=2&cpn=xyz"),
+        )
+        assertEquals(
+            "https://www.youtube.com/api/stats/watchtime?ver=2&cpn=xyz",
+            InnerTube.statsPingUrl("https://www.youtube.com/api/stats/watchtime", "ver=2&cpn=xyz"),
+        )
+
+        // Playback ping carries web client identity alongside cpn.
+        val pbQuery = InnerTube.playbackPingQuery("0123456789abcdef", "US", "2.20261206.00.00", lactMs = 1200)
+        assertTrue("ver=2&cpn=0123456789abcdef" in pbQuery)
+        assertTrue("&c=WEB&cver=2.20261206.00.00" in pbQuery)
+        assertTrue("&cr=US" in pbQuery)
+        assertTrue("&cmt=0.000" in pbQuery)
+
+        // Watchtime ping includes st/et when stretches exist and omits empty st/et on paused final pings.
+        val wtPlaying = InnerTube.watchtimePingQuery(
+            cpn = "0123456789abcdef", positionSec = 10.5, starts = listOf(0.0), ends = listOf(10.5),
+            playing = true, elapsedSec = 10.5, final = false, gl = "US", clientVersion = "2.20261206.00.00", lactMs = 1500,
+        )
+        assertTrue("&st=0.000&et=10.500&" in wtPlaying)
+        assertTrue("&state=playing&" in wtPlaying)
+        assertFalse("&final=1" in wtPlaying)
+
+        val wtFinalEmpty = InnerTube.watchtimePingQuery(
+            cpn = "0123456789abcdef", positionSec = 10.5, starts = emptyList(), ends = emptyList(),
+            playing = false, elapsedSec = 15.0, final = true, gl = "US", clientVersion = "2.20261206.00.00", lactMs = 1500,
+        )
+        assertFalse("&st=" in wtFinalEmpty)
+        assertFalse("&et=" in wtFinalEmpty)
+        assertTrue("&state=paused&" in wtFinalEmpty)
+        assertTrue(wtFinalEmpty.endsWith("&final=1"))
+
+        // Recording a watch bumps WatchHistorySync.version so Library/History reload on return.
+        WatchHistorySync.resetForTest()
+        assertEquals(0, WatchHistorySync.version)
+        WatchHistorySync.noteRecorded()
+        assertEquals(1, WatchHistorySync.version)
+        WatchHistorySync.resetForTest()
+    }
 }
