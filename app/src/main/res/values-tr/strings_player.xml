@@ -48,7 +48,11 @@
     <string name="player_error_refused">YouTube yayını reddetti. Tekrar deneyin.</string>
     <string name="player_error_unplayable">Bu video oynatılamadı.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Bu video yaş kısıtlamalı ve izlemek için bir YouTube hesabı gerekiyor.</string>
+    <string name="player_error_age_restricted">Skipii, oturum açtığınızda bile videoları anonim olarak oynatır. Yaş kısıtlamalı bu videoyu YouTube’da açın.</string>
+    <string name="player_error_login">Bu videoyu izlemek için oturum açmanız gerekiyor. Videoyu YouTube’da açın.</string>
+    <string name="player_error_response">YouTube beklenmeyen bir yanıt verdi. Tekrar deneyin.</string>
+    <string name="player_error_service">YouTube şu anda kullanılamıyor. Daha sonra tekrar deneyin.</string>
+    <string name="player_error_timeout">YouTube zamanında yanıt vermedi. Bağlantınızı kontrol edip tekrar deneyin.</string>
     <string name="player_error_geo">Bu video ülkenizde kullanılamıyor.</string>
     <string name="player_error_bot_check">YouTube, bot olmadığınızı doğrulamanızı istiyor.</string>
     <string name="player_error_bot_check_hint">Uçak modunu açıp kapatmak genellikle sorunu çözer.</string>

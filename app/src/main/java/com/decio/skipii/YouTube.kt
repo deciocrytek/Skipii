@@ -4,9 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,10 +19,6 @@ import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
-import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
-import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
@@ -36,13 +31,10 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
 import org.schabi.newpipe.extractor.localization.DateWrapper
-import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
-import java.util.concurrent.FutureTask
 import kotlin.math.abs
 
 @Immutable
@@ -66,6 +58,8 @@ data class VideoItem(
     val startsAt: Long = 0,
     /** Where YouTube says this video was left off (seconds), from History / feed cards; 0 if unknown or finished. */
     val resumeSec: Long = 0,
+    /** A single entry in the play queue can be just part of a video. */
+    val chapter: ChapterRange? = null,
 )
 
 /** Tokens YouTube puts on a signed-in card for its feedback items; sent back as they are ([InnerTube.sendFeedback]). */
@@ -228,30 +222,26 @@ object YouTube {
             info.uploaderName.orEmpty().endsWith(" - Topic")
 
     suspend fun details(id: String, wait: Boolean = true, shortWait: Boolean = false, allowPartial: Boolean = true): VideoDetails = withContext(Dispatchers.IO) {
-        // A downloaded video (Downloads.kt): YouTube's live details when they come (More videos, current counts),
-        // shown with the kept stream's quality; offline, or when YouTube refuses, the details kept with it.
-        val kept = Downloads.details(id)
-        if (kept != null) {
-            if (!Downloads.online) return@withContext kept
-            return@withContext try {
-                kotlinx.coroutines.withTimeout(8_000) { Downloads.overlay(liveDetails(id, wait = false, shortWait = false, allowPartial = allowPartial)) }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                if (e is kotlinx.coroutines.TimeoutCancellationException) kept else throw e
-            } catch (e: Exception) {
-                AppLog.i("Skipii", "details for downloaded $id from the phone (${e.javaClass.simpleName})")
-                kept
-            }
-        }
-        liveDetails(id, wait, shortWait, allowPartial)
+        // Local bytes should start immediately even when Android still reports a dead network as online.
+        Downloads.details(id) ?: liveDetails(id, wait, shortWait, allowPartial)
     }
 
-    private suspend fun liveDetails(id: String, wait: Boolean, shortWait: Boolean, allowPartial: Boolean): VideoDetails = withContext(Dispatchers.IO) {
-        val load = { Net.onceMoreAfterStall("links for $id") { StreamCache.getOrLoad(id) } }
-        val info = when {
-            shortWait -> BotCheck.retryingShort(id, allowPartial = allowPartial, load = load)
-            wait -> BotCheck.retrying(id, allowPartial = allowPartial, load = load)
-            else -> BotCheck.withoutWaiting(id, allowPartial = allowPartial, load = load)
+    suspend fun refreshDownload(id: String): VideoDetails? {
+        if (!Downloads.online || !Downloads.isReady(id)) return null
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                Downloads.overlay(liveDetails(id, wait = false, shortWait = false, allowPartial = true))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.i("Skipii", "keeping local details for $id (${e.javaClass.simpleName})")
+            null
         }
+    }
+
+    internal suspend fun liveDetails(id: String, wait: Boolean, shortWait: Boolean, allowPartial: Boolean): VideoDetails = withContext(Dispatchers.IO) {
+        val info = StreamCache.resolve(id, wait, shortWait, allowPartial)
         val audioTracks = AudioTracks.from(info)
         val picked = StreamSelection.pick(info, id)
         val live = StreamSelection.isLive(info)
@@ -375,21 +365,9 @@ object YouTube {
         if (onWifi) R.string.player_error_bot_check_hint_wifi else R.string.player_error_bot_check_hint
 
     /** Turns extractor failures into a sentence a person can act on. */
-    fun friendlyError(t: Throwable): String = when (t) {
-        is AgeRestrictedContentException -> str(R.string.player_error_age_restricted)
-        is GeographicRestrictionException -> str(R.string.player_error_geo)
-        is SignInConfirmNotBotException ->
-            str(R.string.player_error_bot_check) + "\n" + str(botCheckHintRes())
-        is org.schabi.newpipe.extractor.exceptions.PrivateContentException -> str(R.string.player_error_private)
-        // Members-only videos (e.g. "Insider Edition") need a channel membership; Skipii's
-        // stream extraction is anonymous, so it can't play them even when you're a member.
-        is ContentNotAvailableException ->
-            if (t.message.orEmpty().contains("member", ignoreCase = true) || t is org.schabi.newpipe.extractor.exceptions.PaidContentException)
-                str(R.string.player_error_members_only)
-            else str(R.string.player_error_unavailable)
-        is ReCaptchaException -> str(R.string.player_error_rate_limited)
-        is IOException -> str(R.string.player_error_offline)
-        else -> str(R.string.player_error_generic)
+    fun friendlyError(t: Throwable): String {
+        val failure = playbackFailure(t)
+        return str(failure.message) + if (failure == PlaybackFailure.Bot) "\n" + str(botCheckHintRes()) else ""
     }
 }
 
@@ -410,71 +388,75 @@ object StreamCache {
     }
 
     /** [id] is a live stream on air (its cached details say so): the service gives it the live rules (Live.kt). */
-    fun isLive(id: String): Boolean = entries[id]?.info?.let(StreamSelection::isLive) == true
-    private val entries = ConcurrentHashMap<String, Entry>()
+    fun isLive(id: String): Boolean = entries.get(id)?.info?.let(StreamSelection::isLive) == true
+    private val entries = StreamLoads<Entry>()
 
     /**
      * Stream URLs are signed for the network they were fetched on and expire; a stale one
      * gets HTTP 403. Dropping it forces a fresh extraction on the next load.
      */
-    fun invalidate(id: String) { entries.remove(id) }
+    fun invalidate(id: String) = entries.invalidate(id)
 
     /** The phone switched networks: every cached URL is now bound to the old address. */
     fun invalidateAll() = entries.clear()
 
-    fun get(id: String): StreamInfo? = entries[id]?.takeIf { it.fresh }?.info
+    fun get(id: String): StreamInfo? = entries.get(id)?.takeIf { it.fresh }?.info
 
     /**
      * Keeps [StreamsRefused.info] for the media source to play after all ([BotCheck] gave up),
      * not for long. [getOrLoad] never returns it: every load tries for the real streams again.
      */
     fun keepRefused(id: String, info: StreamInfo) {
-        entries[id] = Entry(info, System.currentTimeMillis(), refused = true)
+        entries.keepIfAbsent(id, Entry(info, System.currentTimeMillis(), refused = true))
     }
 
-    /**
-     * One extraction per video at a time: a prefetch (touch-down, top of Home) and the real
-     * open share the same in-flight load instead of racing two full extractions.
-     */
-    private val inflight = ConcurrentHashMap<String, FutureTask<StreamInfo>>()
+    // Blocking callers are the service's queue resolver, downloads and the background Shorts bank.
+    fun getOrLoad(id: String): StreamInfo = runBlocking { withStreamDeadline(20_000) { awaitLinks(id) } }
 
-    fun getOrLoad(id: String): StreamInfo {
-        entries[id]?.takeIf { it.fresh && !it.refused }?.let { return it.info }
-        val mine = FutureTask {
-            val startedAt = SystemClock.elapsedRealtime()
-            StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id)).also {
-                val picked = StreamSelection.pick(it, id)
-                // A live stream plays from YouTube's manifest, not from separate links.
-                val hasStreams = picked.usesSeparate || (StreamSelection.isLive(it) && (it.dashMpdUrl.isNotBlank() || it.hlsUrl.isNotBlank()))
-                // Details came, but the stream request was refused: a bot check, not a dead
-                // video (or one with only ANDROID's 360p combined stream), so nothing is
-                // cached and the load can be retried.
-                if (!hasStreams && BotCheck.refusedSince(id, startedAt)) throw StreamsRefused(id, it)
-                // No stream links because the request for them stalled (NewPipe carries on without it): a stall, tried
-                // again (Net.onceMoreAfterStall), never kept for hours as a video with only its 360p combined stream.
-                if (!hasStreams && Net.lastStallAt >= startedAt) throw java.io.InterruptedIOException("stream links request stalled for $id")
-                if (it.streamType == StreamType.POST_LIVE_STREAM) PostLiveManifests.prepare(it, picked)
-                entries[id] = Entry(it, System.currentTimeMillis())
-                Net.noteMediaHost((picked.video ?: picked.muxed)?.content)
-                AppLog.i(
-                    "Skipii",
-                    "links for $id in ${SystemClock.elapsedRealtime() - startedAt} ms${if (it.streamType == StreamType.POST_LIVE_STREAM) " (live stream that just ended)" else if (StreamSelection.isLive(it)) " (live now, ${if (it.hlsUrl.isNotBlank()) "HLS" else "DASH"})" else ""}: " +
-                        "video ${StreamSelection.heights(it).takeIf { h -> h.isNotEmpty() }?.joinToString("/", postfix = "p") ?: "none usable (${it.videoOnlyStreams.size} offered)"}, " +
-                        "${it.audioStreams.size} audio (${AudioTracks.from(it).size.coerceAtLeast(1)} track(s)), ${it.videoStreams.size} combined; " +
-                        "picked ${picked.video?.let { v -> "itag ${v.itag} ${v.height}p" } ?: "no video"} + ${picked.audio?.let { a -> "itag ${a.itag}${a.audioTrackId?.let { t -> " [$t]" }.orEmpty()}" } ?: "no audio"}",
-                )
+    suspend fun resolve(id: String, wait: Boolean = true, shortWait: Boolean = false, allowPartial: Boolean = true): StreamInfo =
+        withStreamDeadline(if (shortWait) 12_000 else 20_000) {
+            val load: suspend () -> StreamInfo = { Net.onceMoreAfterStall("links for $id") { awaitLinks(id) } }
+            when {
+                shortWait -> BotCheck.retryingShort(id, allowPartial, load)
+                wait -> BotCheck.retrying(id, allowPartial = allowPartial, load = load)
+                else -> BotCheck.retrying(id, longArrayOf(), allowPartial, load)
             }
         }
-        var running = inflight.putIfAbsent(id, mine)
-        // A load that just failed but isn't cleared away yet: a retry starts a new one rather than rejoin it.
-        if (running != null && running.isDone && inflight.replace(id, running, mine)) running = null
-        val task = running ?: mine.also { it.run() }
-        try {
-            return task.get()
-        } catch (e: ExecutionException) {
-            throw e.cause ?: e
-        } finally {
-            if (running == null) inflight.remove(id, mine)
+
+    private suspend fun awaitLinks(id: String): StreamInfo =
+        entries.load(id, { it.fresh && !it.refused }) { Entry(extract(id), System.currentTimeMillis()) }.info
+
+    private fun extract(id: String): StreamInfo = Net.trackExtraction {
+        val startedAt = SystemClock.elapsedRealtime()
+        val info = try {
+            StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id))
+        } catch (e: StreamInfo.StreamExtractException) {
+            // NewPipe can throw before returning the info, dropping the failed player request's cause.
+            Net.extractionFailure()?.let { throw it }
+            if (BotCheck.refusedSince(id, startedAt)) throw SignInConfirmNotBotException("Playback confirmation required")
+            throw e
+        }
+        info.also {
+            val picked = StreamSelection.pick(it, id)
+            // A live stream plays from YouTube's manifest, not from separate links.
+            val hasStreams = picked.usesSeparate || (StreamSelection.isLive(it) && (it.dashMpdUrl.isNotBlank() || it.hlsUrl.isNotBlank()))
+            // Details came, but the stream request was refused: a bot check, not a dead
+            // video (or one with only ANDROID's 360p combined stream), so nothing is
+            // cached and the load can be retried.
+            if (!hasStreams && BotCheck.refusedSince(id, startedAt)) throw StreamsRefused(id, it)
+            if (!hasStreams && (!picked.isPlayable || StreamSelection.isLive(it))) {
+                Net.extractionFailure()?.let { failure -> throw failure }
+                throw NoPlayableStream(it.videoOnlyStreams.isNotEmpty() || it.audioStreams.isNotEmpty() || it.videoStreams.isNotEmpty())
+            }
+            if (it.streamType == StreamType.POST_LIVE_STREAM) PostLiveManifests.prepare(it, picked)
+            Net.noteMediaHost((picked.video ?: picked.muxed)?.content)
+            AppLog.i(
+                "Skipii",
+                "links for $id in ${SystemClock.elapsedRealtime() - startedAt} ms${if (it.streamType == StreamType.POST_LIVE_STREAM) " (live stream that just ended)" else if (StreamSelection.isLive(it)) " (live now, ${if (it.hlsUrl.isNotBlank()) "HLS" else "DASH"})" else ""}: " +
+                    "video ${StreamSelection.heights(it).takeIf { h -> h.isNotEmpty() }?.joinToString("/", postfix = "p") ?: "none usable (${it.videoOnlyStreams.size} offered)"}, " +
+                    "${it.audioStreams.size} audio (${AudioTracks.from(it).size.coerceAtLeast(1)} track(s)), ${it.videoStreams.size} combined; " +
+                    "picked ${picked.video?.let { v -> "itag ${v.itag} ${v.height}p" } ?: "no video"} + ${picked.audio?.let { a -> "itag ${a.itag}${a.audioTrackId?.let { t -> " [$t]" }.orEmpty()}" } ?: "no audio"}",
+            )
         }
     }
 
@@ -482,7 +464,7 @@ object StreamCache {
     private val prefetcher = Executors.newSingleThreadExecutor()
 
     fun prefetch(id: String) {
-        if (get(id) != null || inflight.containsKey(id)) return
+        if (get(id) != null || entries.loading(id)) return
         prefetcher.execute { runCatching { getOrLoad(id) } }
     }
 }
@@ -502,13 +484,21 @@ class StreamsRefused(id: String, val info: StreamInfo) : SignInConfirmNotBotExce
  * than nothing; else the error stands. Prefetches don't retry; only loads someone waits for.
  */
 object BotCheck {
-    private val RetryDelaysMs = longArrayOf(3_000, 8_000, 20_000)
+    private val RetryDelaysMs = longArrayOf(3_000, 8_000)
     /** Shorter retries for the Short on screen: clears brief hiccups without holding a swipe for 30 s. */
     private val ShortRetryDelaysMs = longArrayOf(2_000, 5_000)
 
-    /** The video whose load is waiting out a bot check, for the player's note. */
-    var waiting by mutableStateOf<String?>(null)
-        private set
+    // The extractor and service run off the UI thread. Publish plain values, never a
+    // Compose snapshot created by a worker. Overlapping opens may even share the same id.
+    private val attempts = mutableMapOf<Any, String>()
+    private val waitingIds = MutableStateFlow(emptySet<String>())
+    val waiting = waitingIds.asStateFlow()
+
+    @Synchronized
+    private fun waitingFor(attempt: Any, id: String?) {
+        if (id == null) attempts.remove(attempt) else attempts[attempt] = id
+        waitingIds.value = attempts.values.toSet()
+    }
 
     private val refusedAt = ConcurrentHashMap<String, Long>()
 
@@ -522,46 +512,33 @@ object BotCheck {
         id: String,
         delays: LongArray = RetryDelaysMs,
         allowPartial: Boolean = true,
-        load: () -> StreamInfo,
+        load: suspend () -> StreamInfo,
     ): StreamInfo {
-        var refused: SignInConfirmNotBotException? = null
+        val owner = Any()
         try {
-            for ((attempt, wait) in delays.withIndex()) {
+            for (attempt in 0..delays.size) {
+                currentCoroutineContext().ensureActive()
                 try {
                     return load()
-                } catch (e: IOException) {
-                    // A retry that couldn't reach YouTube at all (Android cuts an idle app's network soon after it
-                    // leaves the screen) says nothing new: the bot check stands, not "Couldn't reach YouTube" (a
-                    // problem report, 2026-11-25, on working Wi-Fi). Seen first, it's the error as before.
-                    throw refused ?: e
                 } catch (e: SignInConfirmNotBotException) {
-                    refused = e
-                    // The user moved on while that request ran (it can't be interrupted): no note, no more tries.
                     currentCoroutineContext().ensureActive()
+                    val wait = delays.getOrNull(attempt) ?: return giveUp(id, e, allowPartial)
                     PlayerFallback.clearVisitors()
                     AppLog.w("Skipii", "bot check for $id; trying again in ${wait / 1000}s (${attempt + 1}/${delays.size})")
-                    waiting = id
+                    waitingFor(owner, id)
                     delay(wait)
                 }
+                // A subsequent DNS/timeout error must reach the connection panel.
             }
-            return try {
-                load().also { AppLog.i("Skipii", "bot check for $id passed on the last try") }
-            } catch (e: IOException) {
-                throw refused ?: e
-            }
-        } catch (e: SignInConfirmNotBotException) {
-            return giveUp(id, e, allowPartial)
+            error("unreachable")
         } finally {
-            if (waiting == id) waiting = null
+            waitingFor(owner, null)
         }
     }
 
     /** Brief retries for the Short currently on screen ([ShortRetryDelaysMs]). */
-    suspend fun retryingShort(id: String, allowPartial: Boolean = false, load: () -> StreamInfo): StreamInfo =
+    suspend fun retryingShort(id: String, allowPartial: Boolean = false, load: suspend () -> StreamInfo): StreamInfo =
         retrying(id, ShortRetryDelaysMs, allowPartial, load)
-
-    /** [retrying] for a thread that can block (the playback service's resolver). */
-    fun retryingBlocking(id: String, load: () -> StreamInfo): StreamInfo = runBlocking { retrying(id, load = load) }
 
     /**
      * [load] with no waiting, for items nobody is watching yet (a restored session, the

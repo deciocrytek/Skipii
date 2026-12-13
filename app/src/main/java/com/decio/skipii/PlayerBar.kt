@@ -59,6 +59,10 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Headphones
@@ -238,6 +242,7 @@ internal class PlayerBarState(private val scope: CoroutineScope) {
     var tools by mutableStateOf(listOf(BarTool.Speed, BarTool.Quality, BarTool.Fullscreen))
     /** The video has chapters (set by the bar): the card's bottom strip becomes the Chapters button. */
     var hasChapters by mutableStateOf(false)
+    var hasQueue by mutableStateOf(false)
     /** Each chapter row's height, its whole title wrapped (set by the bar, [rememberChapterRowHeights]). */
     var chapterRows by mutableStateOf<List<Dp>>(emptyList())
     /** The open panel's list (chapters, captions), so a pull down from its top closes the panel rather than scrolling. */
@@ -251,7 +256,9 @@ internal class PlayerBarState(private val scope: CoroutineScope) {
     val cardShown by derivedStateOf { card.value > 0.001f }
     val panelShown by derivedStateOf { panel.value > 0.001f }
     val scrubShown by derivedStateOf { scrub.value > 0.001f }
-    val tickerShown by derivedStateOf { ticker.value > 0.001f }
+    // Keep a chapter in reach while the pill is at rest. The same gate hides it for scrubbing and tools.
+    val tickerAmount: Float get() = if (hasChapters || hasQueue || ChapterPlayback.range != null) 1f else ticker.value
+    val tickerShown by derivedStateOf { tickerAmount > 0.001f }
     /** Taps on the tools only once the card is (being) opened, not while it folds away. */
     val cardLive by derivedStateOf { card.targetValue >= 1f }
     val panelLive by derivedStateOf { panel.targetValue >= 1f }
@@ -312,7 +319,7 @@ private fun PlayerBarState.amounts(gate: Float): BarAmounts {
     val t = card.value * gate
     val p = panel.value * gate
     val s = scrub.value * gate
-    val k = ticker.value * gate * (1f - maxOf(card.value, panel.value, scrub.value).coerceIn(0f, 1f))
+    val k = tickerAmount * gate * (1f - maxOf(card.value, panel.value, scrub.value).coerceIn(0f, 1f))
     return BarAmounts(t, p, s, k)
 }
 
@@ -346,8 +353,9 @@ private val ChapterRowHeight = 58.dp
 private const val ChapterMaxRows = 6
 /** The chapter rows' padding above and below a title that wraps past the thumbnail's height. */
 private val ChapterRowPadV = 7.dp
-/** The width a chapter's title wraps in: the row minus its padding, the 80 dp thumb and the text's own padding. */
-private val ChapterTitleWidth = ChaptersWidth - 24.dp - 14.dp - 80.dp - 18.dp
+/** Two touch targets to the right of the title. */
+private val ChapterControlsWidth = 88.dp
+private val ChapterThumbWidth = 64.dp
 private const val ChapterTitleSp = 14
 private const val ChapterTimeSp = 12
 
@@ -371,9 +379,11 @@ internal fun rememberChapterRowHeights(player: PlayerState): List<Dp> {
     val density = LocalDensity.current
     val base = LocalTextStyle.current
     val untitled = stringResource(R.string.bar_chapter_untitled, 0)
-    return remember(chapters, density, base, untitled) {
+    val available = minOf(ChaptersWidth, LocalConfiguration.current.screenWidthDp.dp - 32.dp)
+    val titleWidth = available - 24.dp - 14.dp - ChapterThumbWidth - 14.dp - ChapterControlsWidth
+    return remember(chapters, density, base, untitled, titleWidth) {
         if (chapters.isEmpty()) return@remember emptyList()
-        val width = with(density) { ChapterTitleWidth.roundToPx() }
+        val width = with(density) { titleWidth.coerceAtLeast(42.dp).roundToPx() }
         val titleStyle = base.merge(TextStyle(fontSize = ChapterTitleSp.sp, fontWeight = FontWeight.ExtraBold))
         val timeStyle = base.merge(TextStyle(fontSize = ChapterTimeSp.sp, fontWeight = FontWeight.Bold))
         val timeH = measurer.measure("0:00", timeStyle, constraints = Constraints(maxWidth = width)).size.height
@@ -721,7 +731,7 @@ internal fun BarPullGrabber(bar: PlayerBarState, gate: () -> Float, modifier: Mo
             .padding(top = 4.dp)
             .size(width = 24.dp, height = 3.dp)
             .graphicsLayer {
-                val busy = maxOf(bar.card.value, bar.panel.value, bar.scrub.value, bar.ticker.value).coerceIn(0f, 1f)
+                val busy = maxOf(bar.card.value, bar.panel.value, bar.scrub.value, bar.tickerAmount).coerceIn(0f, 1f)
                 alpha = 0.30f * gate() * (1f - busy)
             }
             .clip(CircleShape)
@@ -730,8 +740,7 @@ internal fun BarPullGrabber(bar: PlayerBarState, gate: () -> Float, modifier: Mo
 }
 
 /**
- * Living chapter + timestamp micro-ribbon that breathes the top of the resting player bar open
- * briefly on chapter crossings and ±10 taps, then smoothly collapses back to the pure pill.
+ * Keep chapters or the next queued item in reach. Seeking temporarily prioritizes the clock.
  */
 @Composable
 internal fun BarTicker(
@@ -742,8 +751,10 @@ internal fun BarTicker(
 ) {
     val c = MaterialTheme.colorScheme
     val view = LocalView.current
-    val chapter = player.chapterAt(player.positionMs)
-    val live = bar.ticker.targetValue > 0.5f && bar.hasChapters
+    val part = ChapterPlayback.range
+    val chapter = part?.title ?: player.chapterAt(player.positionMs)
+    val next = player.queue.firstOrNull()?.takeIf { part == null && !bar.hasChapters && bar.ticker.targetValue == 0f }
+    val live = (bar.hasChapters || part != null || next != null) && !bar.isOpen && !bar.scrubShown && gate() > 0.9f
     Box(
         modifier
             .fillMaxWidth()
@@ -751,7 +762,7 @@ internal fun BarTicker(
             .padding(horizontal = 20.dp)
             .graphicsLayer {
                 val busy = maxOf(bar.card.value, bar.panel.value, bar.scrub.value).coerceIn(0f, 1f)
-                val k = (bar.ticker.value * gate() * (1f - busy)).coerceIn(0f, 1f)
+                val k = (bar.tickerAmount * gate() * (1f - busy)).coerceIn(0f, 1f)
                 alpha = ramp(k, 0.15f, 1f)
                 translationY = (1f - k) * 4.dp.toPx()
             },
@@ -763,14 +774,36 @@ internal fun BarTicker(
                 .then(
                     if (!live) Modifier else Modifier.pressable {
                         haptic(view, HapticFeedbackConstants.CONTEXT_CLICK)
-                        bar.openPanel(BarPanel.Chapters)
+                        when {
+                            next != null -> player.sheet = PlayerSheet.Queue
+                            part != null -> ChapterPlayback.clear()
+                            else -> bar.openPanel(BarPanel.Chapters)
+                        }
                     },
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
+            if (next != null) {
+                Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.ui_queue),
+                    tint = c.primary, modifier = Modifier.size(18.dp))
+                Text(" ${player.queue.size}  ·  ", color = c.primary, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text(next.chapter?.title ?: next.title, fontWeight = FontWeight.Bold, color = c.onSurface,
+                    fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                return@Row
+            }
+            if (part != null || bar.hasChapters) {
+                Icon(when {
+                    ChapterPlayback.looping -> Icons.Rounded.RepeatOne
+                    part != null -> Icons.AutoMirrored.Rounded.PlaylistPlay
+                    else -> Icons.AutoMirrored.Rounded.List
+                }, if (part != null) stringResource(R.string.chapter_full) else stringResource(R.string.bar_chapters),
+                    modifier = Modifier.size(17.dp), tint = c.primary)
+                Spacer(Modifier.width(5.dp))
+            }
             Text(
-                "${formatDuration(player.positionMs)} / ${formatDuration(player.durationMs)}",
+                if (part == null) "${formatDuration(player.positionMs)} / ${formatDuration(player.durationMs)}"
+                else formatDuration((part.endMs - player.positionMs).coerceAtLeast(0)),
                 color = c.primary,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -794,6 +827,7 @@ internal fun BarTicker(
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
+            if (part != null) Icon(Icons.Rounded.Close, null, modifier = Modifier.padding(start = 6.dp).size(16.dp), tint = c.onSurfaceVariant)
         }
     }
 }
@@ -1232,6 +1266,10 @@ private fun BarChaptersList(bar: PlayerBarState, player: PlayerState, gate: () -
         ) {
             itemsIndexed(chapters) { index, chapter ->
                 val selected = index == current
+                val title = chapter.title.ifBlank { stringResource(R.string.bar_chapter_untitled, index + 1) }
+                val part = chapterRange(chapters, index, player.durationMs, title)
+                val queued = part != null && player.queue.any { it.id == details.item.id && it.chapter?.startMs == part.startMs }
+                val looping = ChapterPlayback.looping && ChapterPlayback.range?.startMs == chapter.startMs
                 val fromBottom = (chapters.size - 1 - index).coerceAtMost(ChapterMaxRows)
                 Row(
                     Modifier
@@ -1244,33 +1282,61 @@ private fun BarChaptersList(bar: PlayerBarState, player: PlayerState, gate: () -
                         }
                         .pressable(enabled = live, pressedScale = 0.97f) {
                             haptic(view, HapticFeedbackConstants.CONTEXT_CLICK)
+                            ChapterPlayback.clear()
                             player.seekTo(chapter.startMs)
                             // The fill lands on the picked chapter, then the bar folds back down —
                             // unless the list stays open for the next pick (Settings › Playback, #46).
                             if (!ChaptersStayOpen.on) scope.launch { delay(QualityPickedMs); bar.closeAll() }
                         }
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (selected) c.primary else c.primary.copy(alpha = 0f))
+                        .background(if (selected) c.primary else barTile())
                         .padding(horizontal = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StoryboardThumb(
-                        sheets, details.storyboards, chapter.startMs, player.durationMs,
-                        Modifier.size(width = 80.dp, height = 45.dp).clip(RoundedCornerShape(12.dp)).background(barTile()),
-                    )
-                    Column(Modifier.weight(1f).padding(start = 12.dp, end = 6.dp)) {
+                    val thumb = Modifier.size(width = ChapterThumbWidth, height = 36.dp).clip(RoundedCornerShape(12.dp))
+                    if (details.storyboards.isEmpty()) {
+                        Box(thumb.background(if (selected) c.onPrimary.copy(alpha = 0.16f) else c.surface),
+                            contentAlignment = Alignment.Center) {
+                            Text(formatDuration(chapter.startMs), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = if (selected) c.onPrimary else c.primary, maxLines = 1)
+                        }
+                    } else StoryboardThumb(sheets, details.storyboards, chapter.startMs, player.durationMs, thumb.background(barTile()))
+                    Column(Modifier.weight(1f).padding(start = 9.dp, end = 5.dp)) {
                         Text(
-                            chapter.title.ifBlank { stringResource(R.string.bar_chapter_untitled, index + 1) }, color = if (selected) c.onPrimary else c.onSurface,
+                            title, color = if (selected) c.onPrimary else c.onSurface,
                             fontSize = ChapterTitleSp.sp, fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            formatDuration(chapter.startMs), color = if (selected) c.onPrimary.copy(alpha = 0.8f) else c.onSurfaceVariant,
+                            formatDuration(if (details.storyboards.isEmpty() && part != null) part.durationMs else chapter.startMs),
+                            color = if (selected) c.onPrimary.copy(alpha = 0.8f) else c.onSurfaceVariant,
                             fontSize = ChapterTimeSp.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         )
+                    }
+                    if (part != null) {
+                        ChapterControl(looping, selected, live, Icons.Rounded.RepeatOne,
+                            if (looping) stringResource(R.string.chapter_full) else stringResource(R.string.chapter_loop, title)) {
+                            ChapterPlayback.repeat(details.item.id, part)
+                        }
+                        ChapterControl(queued, selected, live, if (queued) Icons.Rounded.Check else Icons.Rounded.Add,
+                            if (queued) stringResource(R.string.ui_remove_from_queue) else stringResource(R.string.chapter_add, title)) {
+                            player.toggleQueuedChapter(details.item, part)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChapterControl(active: Boolean, selected: Boolean, enabled: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, click: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val ink = if (selected) c.onPrimary else c.onSurface
+    Box(Modifier.size(44.dp).pressable(enabled = enabled, onClick = click).padding(2.dp)
+        .clip(CircleShape).background(if (active) c.primaryContainer else ink.copy(alpha = if (selected) 0.14f else 0f)),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = if (active) c.onPrimaryContainer else ink, modifier = Modifier.size(21.dp))
     }
 }
 

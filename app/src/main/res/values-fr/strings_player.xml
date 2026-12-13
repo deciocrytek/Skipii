@@ -48,7 +48,11 @@
     <string name="player_error_refused">YouTube a refusé le flux. Réessayez.</string>
     <string name="player_error_unplayable">Impossible de lire cette vidéo.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Cette vidéo est soumise à une limite d\'âge et nécessite un compte YouTube.</string>
+    <string name="player_error_age_restricted">Même après connexion, Skipii lit les vidéos anonymement. Ouvrez cette vidéo soumise à une limite d’âge dans YouTube.</string>
+    <string name="player_error_login">Vous devez vous connecter pour voir cette vidéo. Ouvrez-la dans YouTube.</string>
+    <string name="player_error_response">Réponse inattendue de YouTube. Réessayez.</string>
+    <string name="player_error_service">YouTube est temporairement indisponible. Réessayez plus tard.</string>
+    <string name="player_error_timeout">YouTube a mis trop de temps à répondre. Vérifiez votre connexion et réessayez.</string>
     <string name="player_error_geo">Cette vidéo n\'est pas disponible dans votre pays.</string>
     <string name="player_error_bot_check">YouTube demande de confirmer que vous n\'êtes pas un robot.</string>
     <string name="player_error_bot_check_hint">Activer puis désactiver le mode Avion règle généralement le problème.</string>

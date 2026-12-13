@@ -68,27 +68,31 @@ object Net {
         // The first network the app sees has nothing old to drop: cancelling then only broke healthy startup loads.
         if (!first) {
             client.connectionPool.evictAll()
-            extractorCalls.forEach { it.cancel() }
+            val oldCalls = extractorCalls.toList()
             PlayerFallback.clearVisitors()
+            StreamCache.invalidateAll()
+            oldCalls.forEach { it.cancel() }
         }
         if (up) networkUps.value++
     }
 
-    /**
-     * When an extractor request last stalled or was cancelled. NewPipe swallows a failed VISIONOS request (the one
-     * every stream link comes from) and returns the video anyway, with no separate streams: [StreamCache.getOrLoad]
-     * checks this so such a load counts as a stall (tried again) instead of being kept for hours without its streams.
-     */
-    @Volatile var lastStallAt = 0L
-        private set
+    // NewPipe can swallow the player request's exception and throw a bare StreamExtractException.
+    // Its downloader is synchronous. Keep evidence on this extraction only, never from another video.
+    private class Extraction(var failure: Exception? = null)
+    private val extraction = ThreadLocal<Extraction>()
+    internal fun <T> trackExtraction(load: () -> T): T {
+        extraction.set(Extraction())
+        return try { load() } finally { extraction.remove() }
+    }
 
-    internal fun noteStall() { lastStallAt = android.os.SystemClock.elapsedRealtime() }
+    internal fun noteExtractionFailure(error: Exception) { extraction.get()?.failure = error }
+    internal fun extractionFailure() = extraction.get()?.failure
 
     /**
      * [load], tried once more if it stalled — a timeout, a cancel from [networkChanged], a reset connection — with
      * the idle connections dropped first. A second stall stands.
      */
-    fun <T> onceMoreAfterStall(what: String, load: () -> T): T = try {
+    internal inline fun <T> onceMoreAfterStall(what: String, load: () -> T): T = try {
         load()
     } catch (e: Exception) {
         if (!isStall(e)) throw e
@@ -153,10 +157,18 @@ class NewPipeDownloader private constructor(private val client: OkHttpClient) : 
             call.execute().use { response ->
                 // YouTube answers rate-limited clients with 429 + a captcha page.
                 if (response.code == 429) throw ReCaptchaException("reCaptcha challenge requested", request.url())
-                Answer(response.code, response.message, response.headers.toMultimap(), response.body?.string(), response.request.url.toString())
+                    .also { Net.noteExtractionFailure(it) }
+                val text = response.body?.string()
+                if (PlayerFallback.handles(request.url()) || PlayerFallback.isVisitorId(request.url())) {
+                    playerResponseFailure(response.code, text)?.let {
+                        Net.noteExtractionFailure(it)
+                        throw it
+                    }
+                }
+                Answer(response.code, response.message, response.headers.toMultimap(), text, response.request.url.toString())
             }.also { if (took() > SLOW_MS) AppLog.w("Skipii", "extractor: ${what()} answered ${it.code} after ${took()} ms") }
         } catch (e: java.io.IOException) {
-            if (Net.isStall(e)) Net.noteStall()
+            if (PlayerFallback.handles(request.url()) || PlayerFallback.isVisitorId(request.url())) Net.noteExtractionFailure(e)
             AppLog.w("Skipii", "extractor: ${what()} failed after ${took()} ms (${e.javaClass.simpleName}: ${e.message})")
             throw e
         } finally {

@@ -10,6 +10,33 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.30
+
+### Fixed
+- **Playback recovery.** Skipii requests fresh links sooner when a stream expires or is refused. Switching networks or tapping Try again discards outdated links.
+- **Loading and downloads.** Stream lookups now time out across the whole attempt. Saved videos start from the phone while updated details load separately.
+- **Channel uploads.** Scrolling continues past duplicate or filtered pages. If the next page fails, try again without losing your place.
+- **Playback errors.** Videos and Shorts distinguish connection problems, temporary outages and access restrictions. Age-restricted videos explain why signing in to Skipii does not change playback and offer to open YouTube.
+- **Bot checks.** Fixed a problem that could hide the waiting message when you closed and reopened a video.
+
+### New
+- **Chapter playback and resume options.** Queue or loop a single chapter. Tap the time left on a video card to resume, back up ten seconds, restart a chapter or start over.
+
+### Improved
+- **Queue controls.** Add videos from a card and see what’s next in the mini-player.
+- **Signed-out Home** shows public videos alongside Search and Sign in.
+
+## 0.6.29
+
+### New
+- **Queue a chapter.** Hold a video card and choose a chapter, or tap the chapter name on the playback pill. Add just a section to the queue, or loop it. Tap the chapter timer to return to the full video.
+- **Resume options.** Tap the time left on a feed card to resume, back up ten seconds, restart the current chapter when available, or start over.
+
+### Improved
+- **Video cards** have a one-tap queue button. The button opens your queue once the video is in it. Swiping right still works.
+- **Up next** appears in the mini-player and on the playback pill when a video has no chapters. Tap the preview to open your queue.
+- **Signed-out Home** shows public videos alongside Search and Sign in.
+
 ## 0.6.28
 
 ### New

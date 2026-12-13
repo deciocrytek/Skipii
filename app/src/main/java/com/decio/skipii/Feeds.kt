@@ -85,7 +85,21 @@ class FeedState(
     /** The chip whose feed is shown; null = the plain feed (the chip without a token, "All"). */
     var chip by mutableStateOf<FeedChip?>(null)
         private set
-    private var next: String? = null
+    private var next by mutableStateOf<String?>(null)
+    private val consumed = hashSetOf<String>()
+    private var dryPages by mutableIntStateOf(0)
+    val pausePaging get() = dryPages >= DryLoadsMax
+
+    private fun advance(token: String, page: FeedPage, added: Int) {
+        consumed += token
+        next = page.next?.takeUnless { it.isBlank() || it in consumed }
+        dryPages = if (added == 0) dryPages + 1 else 0
+    }
+
+    fun retryPage() {
+        if (hasMore && failedContinuation) loadMore() else refresh()
+    }
+    private var failedContinuation = false
     private var loaded = false
     /** When the first page shown last landed (elapsedRealtime); 0 before. */
     private var landedAt = 0L
@@ -138,6 +152,7 @@ class FeedState(
      */
     private fun load(fresh: Boolean, silent: Boolean = false) {
         loaded = true
+        failedContinuation = false
         loading = true
         refreshing = !silent && videos.isNotEmpty()
         error = null
@@ -155,7 +170,11 @@ class FeedState(
             result
                 .onSuccess {
                     ResumeStore.seedFromYouTube(it.videos)
-                    videos = it.videos; next = it.next; generation++
+                    consumed.clear()
+                    dryPages = 0
+                    videos = it.videos.distinctBy { video -> video.id }
+                    next = it.next?.takeIf(String::isNotBlank)
+                    generation++
                     landedAt = android.os.SystemClock.elapsedRealtime()
                     if (pick == null) {
                         chips = it.chips
@@ -175,6 +194,7 @@ class FeedState(
         if (loading) return
         loading = true
         error = null
+        if (pausePaging) dryPages = 0
         val pick = chip
         job = scope.launch {
             val result = runCatching { loader(token) }
@@ -186,9 +206,9 @@ class FeedState(
                     ResumeStore.seedFromYouTube(added)
                     videos = videos + added
                     if (freshOnRefresh && pick == null) added.forEach { v -> shown += v.id }
-                    next = page.next
+                    advance(token, page, added.size)
                 }
-                .onFailure { error = friendly(it) }
+                .onFailure { failedContinuation = true; error = friendly(it) }
             loading = false
         }
     }
@@ -221,7 +241,7 @@ class FeedState(
                     val added = page.videos.filter { seen.add(it.id) }
                     ResumeStore.seedFromYouTube(added)
                     videos = videos + added
-                    next = page.next
+                    advance(token, page, added.size)
                 }
                 loading = false
             } finally {
@@ -253,6 +273,8 @@ class FeedState(
     fun reset() {
         job?.cancel()
         shown.clear()
+        consumed.clear()
+        dryPages = 0
         videos = emptyList(); next = null; loaded = false; loading = false; error = null
         chips = emptyList(); chip = null; landedAt = 0L; shorts = emptyList()
     }

@@ -457,6 +457,7 @@ fun SkipiiApp() {
     // As in Castii: at least 8 dp off the bottom, and extra clearance above a three-button bar.
     val stackBottom = navBottom.coerceAtLeast(8.dp) +
         if (WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding() > 0.dp) 10.dp else 0.dp
+    var resumeFor by remember { mutableStateOf<VideoItem?>(null) }
     var optionsFor by remember { mutableStateOf<VideoItem?>(null) }
     // Long-pressed in a playlist of the account's: the sheet also offers "Remove from …" (#65).
     var optionsPlaylist by remember { mutableStateOf<PlaylistRef?>(null) }
@@ -755,6 +756,8 @@ fun SkipiiApp() {
             // Swiping a card right queues it (Swipe.kt); a TV remote can't swipe.
             LocalQueueAdd provides if (tv) null else queueAdd,
             LocalQueueIndex provides queueIndex,
+            LocalResumeMenu provides { resumeFor = it },
+            LocalOpenQueue provides { player.sheet = PlayerSheet.Queue },
             LocalCurrentVideo provides player.current?.id,
             LocalDownloadsOpener provides { showDownloads() },
             LocalChannelOpener provides { url -> showChannel(url) },
@@ -1131,6 +1134,9 @@ fun SkipiiApp() {
             ShortsSheet.Quality -> ShortsQualitySheet(shorts, onDismiss = { shorts.activeSheet = null })
             ShortsSheet.Captions -> ShortsCaptionsSheet(shorts, onDismiss = { shorts.activeSheet = null })
             null -> Unit
+        }
+        resumeFor?.let { video ->
+            ResumeOptions(video, player, onDismiss = { resumeFor = null })
         }
         optionsFor?.let { video ->
             val from = optionsPlaylist

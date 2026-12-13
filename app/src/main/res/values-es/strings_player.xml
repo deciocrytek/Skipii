@@ -48,7 +48,11 @@
     <string name="player_error_refused">YouTube rechazó la transmisión. Vuelve a intentarlo.</string>
     <string name="player_error_unplayable">No se pudo reproducir este video.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Este video tiene restricción de edad y se necesita una cuenta de YouTube para verlo.</string>
+    <string name="player_error_age_restricted">Skipii reproduce videos de forma anónima aunque hayas iniciado sesión. Abre este video con restricción de edad en YouTube.</string>
+    <string name="player_error_login">Necesitas iniciar sesión para ver este video. Ábrelo en YouTube.</string>
+    <string name="player_error_response">YouTube envió una respuesta inesperada. Vuelve a intentarlo.</string>
+    <string name="player_error_service">YouTube no está disponible temporalmente. Inténtalo más tarde.</string>
+    <string name="player_error_timeout">YouTube tardó demasiado en responder. Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="player_error_geo">Este video no está disponible en tu país.</string>
     <string name="player_error_bot_check">YouTube pide confirmar que no eres un bot.</string>
     <string name="player_error_bot_check_hint">Activar y desactivar el modo avión suele solucionarlo.</string>

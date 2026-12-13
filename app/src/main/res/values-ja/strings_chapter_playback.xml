@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">チャプターをキューに追加</string>
+    <string name="chapter_add">%1$s をキューに追加</string>
+    <string name="chapter_loop">%1$s を繰り返す</string>
+    <string name="chapter_full">動画全体の再生に戻る</string>
+    <string name="chapter_none">この動画にはチャプターがありません。</string>
+    <string name="chapter_resume">%1$s から再開</string>
+    <string name="chapter_restart">このチャプターの最初に戻る</string>
+    <string name="chapter_rewind">10 秒戻る</string>
+    <string name="chapter_from_start">最初から再生</string>
+</resources>

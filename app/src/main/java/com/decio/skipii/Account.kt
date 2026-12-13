@@ -686,9 +686,9 @@ object InnerTube {
      * first page carries the tab's sort as chips (Latest · Popular · Oldest); a chip's token is a
      * continuation that reloads the list in that order, read like any next page.
      */
-    suspend fun channelVideos(channelId: String, continuation: String? = null): FeedPage = withContext(Dispatchers.IO) {
+    suspend fun channelVideos(channelId: String, continuation: String? = null, params: String? = null): FeedPage = withContext(Dispatchers.IO) {
         val body = if (continuation != null) JSONObject().put("continuation", continuation)
-        else JSONObject().put("browseId", channelId).put("params", CHANNEL_VIDEOS_TAB)
+        else JSONObject().put("browseId", channelId).put("params", params ?: CHANNEL_VIDEOS_TAB)
         val root = postAny("browse", body)
         val page = parseFeed(root)
         if (continuation == null) page.copy(chips = parseHomeChips(root)) else page
@@ -1836,9 +1836,11 @@ object InnerTube {
         if (videos.isEmpty() && shorts.isEmpty() && playlists.isEmpty() && channels.isEmpty()) return null
         val browse = o.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")
         val target = browse?.optString("browseId").orEmpty()
+        val targetTab = tabOfParams(browse?.optString("params"))
         val link = when {
             target.startsWith("VL") -> ShelfLink.Playlist(PlaylistRef(target.removePrefix("VL"), title, videos.values.firstOrNull()?.thumbnail, null))
-            target == channelId -> tabOfParams(browse?.optString("params"))?.takeIf { it in tabs }?.let { ShelfLink.Tab(it) }
+            target == channelId && targetTab != null && targetTab in tabs -> ShelfLink.Tab(targetTab)
+            target.isBlank() && title.equals("Videos", ignoreCase = true) && ChannelTab.Videos in tabs -> ShelfLink.Tab(ChannelTab.Videos)
             reel && ChannelTab.Shorts in tabs -> ShelfLink.Tab(ChannelTab.Shorts)
             else -> null
         }

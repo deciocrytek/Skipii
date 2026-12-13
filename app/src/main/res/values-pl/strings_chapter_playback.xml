@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Dodaj rozdział do kolejki</string>
+    <string name="chapter_add">Dodaj %1$s do kolejki</string>
+    <string name="chapter_loop">Zapętl %1$s</string>
+    <string name="chapter_full">Kontynuuj odtwarzanie całego filmu</string>
+    <string name="chapter_none">Ten film nie ma dostępnych rozdziałów.</string>
+    <string name="chapter_resume">Wznów od %1$s</string>
+    <string name="chapter_restart">Odtwórz rozdział od początku</string>
+    <string name="chapter_rewind">Cofnij o 10 sekund</string>
+    <string name="chapter_from_start">Zacznij od początku</string>
+</resources>

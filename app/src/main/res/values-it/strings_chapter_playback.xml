@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Aggiungi un capitolo alla coda</string>
+    <string name="chapter_add">Aggiungi %1$s alla coda</string>
+    <string name="chapter_loop">Ripeti %1$s</string>
+    <string name="chapter_full">Continua con il video intero</string>
+    <string name="chapter_none">Nessun capitolo disponibile per questo video.</string>
+    <string name="chapter_resume">Riprendi da %1$s</string>
+    <string name="chapter_restart">Ricomincia questo capitolo</string>
+    <string name="chapter_rewind">Indietro di 10 secondi</string>
+    <string name="chapter_from_start">Ricomincia</string>
+</resources>

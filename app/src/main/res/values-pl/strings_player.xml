@@ -50,7 +50,11 @@
     <string name="player_error_refused">YouTube odmówił udostępnienia strumienia. Spróbuj ponownie.</string>
     <string name="player_error_unplayable">Nie udało się odtworzyć tego filmu.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Ten film ma ograniczenie wiekowe i do obejrzenia go potrzebne jest konto YouTube.</string>
+    <string name="player_error_age_restricted">Skipii odtwarza filmy anonimowo nawet po zalogowaniu. Otwórz ten film z ograniczeniem wiekowym w YouTube.</string>
+    <string name="player_error_login">Aby obejrzeć ten film, musisz się zalogować. Otwórz go w YouTube.</string>
+    <string name="player_error_response">Nieoczekiwana odpowiedź z YouTube. Spróbuj ponownie.</string>
+    <string name="player_error_service">YouTube jest chwilowo niedostępny. Spróbuj później.</string>
+    <string name="player_error_timeout">YouTube nie odpowiedział na czas. Sprawdź połączenie i spróbuj ponownie.</string>
     <string name="player_error_geo">Ten film nie jest dostępny w Twoim kraju.</string>
     <string name="player_error_bot_check">YouTube prosi o potwierdzenie, że nie jesteś botem.</string>
     <string name="player_error_bot_check_hint">Zwykle pomaga włączenie i wyłączenie trybu samolotowego.</string>

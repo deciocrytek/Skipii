@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Sıraya bölüm ekle</string>
+    <string name="chapter_add">%1$s bölümünü sıraya ekle</string>
+    <string name="chapter_loop">%1$s bölümünü tekrarla</string>
+    <string name="chapter_full">Videonun tamamına devam et</string>
+    <string name="chapter_none">Bu video için bölüm yok.</string>
+    <string name="chapter_resume">%1$s konumundan devam et</string>
+    <string name="chapter_restart">Bu bölümü yeniden başlat</string>
+    <string name="chapter_rewind">10 saniye geri git</string>
+    <string name="chapter_from_start">Baştan başlat</string>
+</resources>

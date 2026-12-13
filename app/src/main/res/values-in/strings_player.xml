@@ -46,7 +46,11 @@
     <string name="player_error_refused">YouTube menolak stream. Coba lagi.</string>
     <string name="player_error_unplayable">Video ini tidak dapat diputar.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Video ini dibatasi usia dan memerlukan akun YouTube untuk ditonton.</string>
+    <string name="player_error_age_restricted">Skipii memutar video secara anonim meskipun Anda sudah login. Buka video dengan batasan usia ini di YouTube.</string>
+    <string name="player_error_login">Anda harus login untuk menonton video ini. Buka di YouTube.</string>
+    <string name="player_error_response">Respons YouTube tidak sesuai harapan. Coba lagi.</string>
+    <string name="player_error_service">YouTube tidak tersedia untuk sementara. Coba lagi nanti.</string>
+    <string name="player_error_timeout">YouTube terlalu lama merespons. Periksa koneksi Anda dan coba lagi.</string>
     <string name="player_error_geo">Video ini tidak tersedia di negara Anda.</string>
     <string name="player_error_bot_check">YouTube meminta konfirmasi bahwa Anda bukan bot.</string>
     <string name="player_error_bot_check_hint">Menyalakan lalu mematikan mode pesawat biasanya mengatasinya.</string>

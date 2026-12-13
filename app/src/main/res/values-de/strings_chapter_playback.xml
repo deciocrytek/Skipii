@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Kapitel einreihen</string>
+    <string name="chapter_add">%1$s zur Warteschlange hinzufügen</string>
+    <string name="chapter_loop">%1$s wiederholen</string>
+    <string name="chapter_full">Ganzes Video weiter abspielen</string>
+    <string name="chapter_none">Für dieses Video sind keine Kapitel verfügbar.</string>
+    <string name="chapter_resume">Bei %1$s fortsetzen</string>
+    <string name="chapter_restart">Kapitel neu starten</string>
+    <string name="chapter_rewind">10 Sekunden zurück</string>
+    <string name="chapter_from_start">Von vorn beginnen</string>
+</resources>

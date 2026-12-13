@@ -36,6 +36,9 @@ import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -347,6 +350,8 @@ fun ChannelAvatar(url: String?, name: String, size: Int = 40) {
 /** Where [VideoCard]'s card sits inside its slot, and its corners ([SwipeVideo] lines its trays up with them). */
 val VideoCardInset = PaddingValues(horizontal = 6.dp, vertical = 7.dp)
 val VideoCardCorner = 28.dp
+internal val LocalResumeMenu = staticCompositionLocalOf<(VideoItem) -> Unit> { {} }
+internal val LocalOpenQueue = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * Full-width feed card: rounded thumbnail inside a 28 dp card, then avatar + title + meta.
@@ -357,6 +362,12 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
     val c = MaterialTheme.colorScheme
     val menu = LocalVideoMenu.current
     val shape = RoundedCornerShape(VideoCardCorner)
+    val queue = LocalQueueIndex.current[video.id]
+    val playing = LocalCurrentVideo.current == video.id
+    val add = LocalQueueAdd.current
+    val openQueue = LocalOpenQueue.current
+    val resume = LocalResumeMenu.current
+    val remaining = if (video.live || video.upcoming) null else ResumeStore.remainingMs(video.id)?.let(::compactDurationFromMs)
     // On a remote (TV) the focused card lifts: a lighter container and a shadow under its scale-up.
     val tv = LocalWindowLayout.current.tv
     var focused by remember { mutableStateOf(false) }
@@ -381,7 +392,21 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
         Box {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 23)
             QueuedBadge(video.id, Modifier.align(Alignment.TopStart).padding(10.dp))
-            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+            if (remaining == null) {
+                VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+            } else {
+                Row(
+                    Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 6.dp)
+                        .pressable(enabled = !tv) { resume(video) }.padding(vertical = 10.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.76f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Rounded.History, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text(formatRemainingLabel(remaining), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Row(modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
@@ -402,6 +427,29 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
                 )
                 Spacer(Modifier.height(4.dp))
                 CardMeta(video)
+            }
+            if (!tv && !video.upcoming && add != null) {
+                Spacer(Modifier.width(8.dp))
+                val filled = playing || queue != null
+                Box(
+                    Modifier.align(Alignment.CenterVertically).size(44.dp)
+                        .pressable(onLongClick = { menu(video) }) {
+                            when { playing -> onClick(); queue != null -> openQueue(); else -> add(video) }
+                        }.clip(if (filled) CircleShape else RoundedCornerShape(15.dp))
+                        .background(if (filled) c.primary else c.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val icon = when {
+                        playing -> Icons.Rounded.GraphicEq
+                        queue != null -> Icons.AutoMirrored.Rounded.PlaylistPlay
+                        else -> Icons.AutoMirrored.Rounded.PlaylistAdd
+                    }
+                    Icon(icon, stringResource(when {
+                        playing -> R.string.video_play
+                        queue != null -> R.string.ui_queue
+                        else -> R.string.ui_add_to_queue
+                    }), tint = if (filled) c.onPrimary else c.onPrimaryContainer, modifier = Modifier.size(23.dp))
+                }
             }
             // A scheduled stream: its reminder right on the card (live-streams.html screen 1).
             if (video.upcoming && !tv) {
@@ -470,17 +518,21 @@ fun VideoRow(
     ) {
         Box(Modifier.width(140.dp)) {
             Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = VideoRowCorner.value.toInt())
-            VideoCornerBadge(video, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
+            val chapter = video.chapter
+            val badge = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+            if (chapter == null) VideoCornerBadge(video, badge, small = true)
+            else DurationPill(chapter.durationMs / 1000, badge, small = true)
             // Not in the queue itself, where every row is queued.
             if (longPressMenu) QueuedBadge(video.id, Modifier.align(Alignment.TopStart).padding(6.dp), small = true)
-            ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
+            if (chapter == null) ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(video.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(video.chapter?.title ?: video.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Text(
-                listOfNotNull(video.channel.ifBlank { null }, countLine(video)).joinDots(),
+                video.chapter?.let { listOf(formatDuration(it.startMs), video.title).joinDots() }
+                    ?: listOfNotNull(video.channel.ifBlank { null }, countLine(video)).joinDots(),
                 color = c.onSurfaceVariant,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,

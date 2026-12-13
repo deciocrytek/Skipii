@@ -66,7 +66,11 @@ class DebugSeed : BroadcastReceiver() {
         val video = Downloads.Track(vKey, 133, manifest(vKey, "video/mp4", "avc1.42c01e", 769255, "width=\"320\" height=\"142\"", "0-826", "827-1602", 734, true), vBytes)
         val snapshot = org.json.JSONObject().put("title", "Tears of Steel (test download)").put("channel", "Blender Foundation")
             .put("description", "A test download made from Google's public DASH sample.").put("aspect", 320.0 / 142.0)
-            .put("chapters", org.json.JSONArray())
+            .put("chapters", org.json.JSONArray().apply {
+                listOf(0 to "Launch", 8 to "The landing", 16 to "On the bridge", 70 to "The laboratory", 420 to "The tower").forEach { (seconds, title) ->
+                    put(org.json.JSONObject().put("ms", seconds * 1000).put("t", title))
+                }
+            })
             .put("captions", org.json.JSONArray().put(org.json.JSONObject().put("lang", "en").put("auto", false).put("url", captionUrl).put("file", "TESTSTEEL01_0.srv3")))
             .put("segments", org.json.JSONArray().put(
                 org.json.JSONObject().put("uuid", "t1").put("category", "sponsor").put("start", 20_000).put("end", 30_000)))

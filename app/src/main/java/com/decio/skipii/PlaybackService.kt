@@ -45,6 +45,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -52,6 +53,11 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
 import org.schabi.newpipe.extractor.stream.Stream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 
@@ -155,13 +161,14 @@ class PlaybackService : MediaSessionService() {
         // DecoderStepDown first: it clears the flag of a step-down that failed in another way, and StreamRecoverer,
         // which may take that error on, then sets its own.
         player.addListener(DecoderStepDown(player, sources))
-        player.addListener(StreamRecoverer(player, sources, resolver))
+        recoverer = StreamRecoverer(player, sources).also(player::addListener)
         resumeSaver = ResumeSaver(player).also(player::addListener)
         player.addListener(SessionSaver())
         watchTime = WatchTimeReporter(player).also(player::addListener)
         live = LiveActivity(this, player, resolver)
         widgets = WidgetBridge(this, player)
         UpNextHold.bind(player)
+        ChapterPlayback.bind(player)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())
@@ -208,6 +215,7 @@ class PlaybackService : MediaSessionService() {
         pauseAllPlayersAndStopSelf()
     }
 
+    private var recoverer: StreamRecoverer? = null
     private var resumeSaver: ResumeSaver? = null
     private var liveGuard: LiveGuard? = null
     private var watchTime: WatchTimeReporter? = null
@@ -217,6 +225,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         if (running === this) running = null
         UpNextHold.unbind()
+        ChapterPlayback.bind(null)
+        recoverer?.cancel()
         liveGuard?.release()
         resumeSaver?.saveNow()
         watchTime?.finish()
@@ -252,7 +262,7 @@ class PlaybackService : MediaSessionService() {
                 // now (a bot check, no network) is still queued with what the app knows about it: its
                 // streams load when it comes up. Failing here dropped the whole add, so "Added to queue"
                 // showed and the queue stayed empty.
-                val info = if (Downloads.isReady(item.mediaId)) null else try {
+                val info = if (Downloads.isReady(item.mediaId)) null else StreamCache.get(item.mediaId) ?: try {
                     BotCheck.withoutWaiting(item.mediaId) { StreamCache.getOrLoad(item.mediaId) }
                 } catch (e: Exception) {
                     AppLog.w("Skipii", "queued ${item.mediaId} unresolved (${e.javaClass.simpleName}); loads when it plays")
@@ -312,6 +322,8 @@ object UpNextHold {
         held = false
     }
 
+    val isHeld: Boolean get() = held
+
     fun setHold(hold: Boolean) {
         held = hold
         main.post { player?.pauseAtEndOfMediaItems = hold }
@@ -322,25 +334,39 @@ object UpNextHold {
  * YouTube refuses a stream URL (HTTP 403) once it expires or the phone's address changes —
  * mobile data does that mid-video without the default network changing. Fetches fresh
  * links and resumes at the same spot; in the service, so background audio recovers too.
- * Again only after [PROGRESS_MS] more of the video: a stream refused twice at the same
+ * Again only after 30 seconds more of the video: a stream refused twice at the same
  * spot is really refused, and the error stands.
  */
 @OptIn(UnstableApi::class)
-private class StreamRecoverer(
+internal class StreamRecoverer(
     private val player: ExoPlayer,
     private val sources: MediaSource.Factory,
-    private val resolver: java.util.concurrent.Executor,
+    private val resolve: suspend (String) -> Unit = { StreamCache.resolve(it) },
 ) : Player.Listener {
-    private val main = Handler(Looper.getMainLooper())
-    private var lastId: String? = null
-    private var lastPositionMs = 0L
-    private var lastAt = 0L
+    private val scope = CoroutineScope(Dispatchers.Main)
+    private var recovery: Job? = null
+    private val budget = RecoveryBudget()
+    private var replacing = false
+
+    fun cancel() {
+        recovery?.cancel()
+        if (recovery != null) StreamRecovery.recovering = null
+        recovery = null
+        StreamRecovery.failed = null
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (!replacing) {
+            cancel()
+            budget.reset()
+        }
+    }
 
     override fun onPlayerError(error: PlaybackException) {
         val item = player.currentMediaItem ?: return
         val id = item.mediaId
         // A live stream's spot moves with the stream (a full 4-hour window slides along, so the same position comes
-        // back hours later): "again" means within PROGRESS_MS of the last recovery, and it resumes at the live edge
+        // back hours later): "again" means within 30 seconds of the last recovery, and it resumes at the live edge
         // when it was there. Its manifest's links last ~6 h, so a stream left on in the background needs this.
         val live = player.isCurrentMediaItemLive || StreamCache.isLive(id)
         // At the edge = how far behind it was while it last PLAYED (Media3 retries a refused load for a while before giving
@@ -349,38 +375,38 @@ private class StreamRecoverer(
         val atEdge = live && player.playWhenReady && (LiveEdgeWatch.recent(id) ?: player.liveBehindMs()) < LiveBehindMs
         val aired = if (live && !atEdge) player.liveAiredAtMs() else 0L
         val now = android.os.SystemClock.elapsedRealtime()
-        // Also a video queued while its links couldn't load (onAddMediaItems keeps it): its source was only
-        // the watch page, which can't play. Its links are fetched now, the same way.
-        // A downloaded video reads the phone only: fresh links wouldn't help it.
         if (Downloads.isReady(id)) return
-        val unresolved = StreamCache.get(id) == null
-        if (error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && !unresolved) return
+        val unresolved = error.cause is MissingLinks
+        if (!unresolved && !error.shouldRefreshLinks()) return
         val position = player.currentPosition
-        if (id == lastId && (if (live) now < lastAt + PROGRESS_MS else position < lastPositionMs + PROGRESS_MS)) {
+        if (!budget.tryAgain(id, position, live, now)) {
+            StreamCache.invalidate(id)
             AppLog.w("Skipii", "stream refused again for $id at ${position / 1000}s; giving up")
             return
         }
-        lastId = id
-        lastPositionMs = position
-        lastAt = now
-        AppLog.i("Skipii", if (unresolved) "no links yet for $id (queued unresolved); extracting" else "stream refused for $id; re-extracting and resuming at ${position / 1000}s")
-        StreamRecovery.failed = null
+        val window = player.windowUidAt(player.currentMediaItemIndex)
+        cancel()
         StreamRecovery.recovering = id
-        StreamCache.invalidate(id)
-        resolver.execute {
-            val result = runCatching { BotCheck.retryingBlocking(id) { Net.onceMoreAfterStall("links for $id") { StreamCache.getOrLoad(id) } } }
-            main.post {
-                StreamRecovery.recovering = null
-                // The user moved on (another video, Try again) while the links loaded.
-                if (player.currentMediaItem?.mediaId != id || player.playerError == null) return@post
-                result
-                    // Queued while its links couldn't load, it only turns out to be live now: at the edge (Neon: it
-                    // started at the back of the rewind window).
-                    .onSuccess { if (live || StreamCache.isLive(id)) resumeLive(item, aired) else resume(item, position) }
-                    .onFailure {
-                        AppLog.w("Skipii", "re-extracting $id failed", it)
-                        StreamRecovery.failed = id to it
-                    }
+        if (!unresolved) StreamCache.invalidate(id)
+        AppLog.i("Skipii", if (unresolved) "no links yet for $id (queued unresolved); extracting" else "stream refused for $id; re-extracting and resuming at ${position / 1000}s")
+        recovery = scope.launch {
+            val result = runCatching { resolve(id) }
+            if (!isActive) return@launch
+            recovery = null
+            StreamRecovery.recovering = null
+            // The same video can have been reopened, moved to another slot or retried.
+            if (player.playerError !== error || player.currentMediaItem?.mediaId != id ||
+                player.windowUidAt(player.currentMediaItemIndex) != window) return@launch
+            result.onSuccess {
+                replacing = true
+                try {
+                    if (live || StreamCache.isLive(id)) resumeLive(item, aired) else resume(item, position)
+                } finally {
+                    replacing = false
+                }
+            }.onFailure {
+                AppLog.w("Skipii", "re-extracting $id failed", it)
+                StreamRecovery.failed = id to it
             }
         }
     }
@@ -407,10 +433,34 @@ private class StreamRecoverer(
         player.prepare()
     }
 
-    private companion object {
-        const val PROGRESS_MS = 30_000L
+}
+
+/** One replacement per stalled position. Reopening deliberately starts a new budget. */
+internal class RecoveryBudget {
+    private var lastId: String? = null
+    private var nextAllowed = 0L
+
+    fun reset() { lastId = null }
+
+    fun tryAgain(id: String, position: Long, live: Boolean, now: Long): Boolean {
+        val progress = if (live) now else position
+        if (id == lastId && progress < nextAllowed) return false
+        lastId = id
+        nextAllowed = progress + 30_000L
+        return true
     }
 }
+
+/** The service can replace a denied URL. Repeating the identical range first just delays that decision. */
+@OptIn(UnstableApi::class)
+internal object MediaLoadPolicy : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+        if (loadErrorInfo.exception.httpStatus() in listOf(403, 410)) C.TIME_UNSET
+        else super.getRetryDelayMsFor(loadErrorInfo)
+}
+
+// A queue placeholder must never send a watch page through the media parser.
+private class MissingLinks : java.io.FileNotFoundException("Unresolved queue item")
 
 /**
  * The phone's video decoder wouldn't start for a format it claims to support (a Redmi with Qualcomm's H.264
@@ -775,9 +825,12 @@ private class SponsorSkipper(private val player: ExoPlayer) : Player.Listener {
 internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory {
     private val dataSourceFactory: DataSource.Factory = DefaultDataSource.Factory(
         context,
-        OkHttpDataSource.Factory(Net.client).setUserAgent(Net.USER_AGENT),
+        OkHttpDataSource.Factory(Net.client).setUserAgent(Net.USER_AGENT).setContentTypePredicate(::acceptsMediaType),
     )
     private val fallback = DefaultMediaSourceFactory(dataSourceFactory)
+    private val unresolved = ProgressiveMediaSource.Factory(
+        androidx.media3.datasource.ResolvingDataSource.Factory(dataSourceFactory) { throw MissingLinks() },
+    )
 
     override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider): MediaSource.Factory =
         apply { fallback.setDrmSessionManagerProvider(provider) }
@@ -790,7 +843,7 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         // A downloaded video plays from the phone alone (Downloads.kt), with or without a connection.
         Downloads.mediaSource(mediaItem)?.let { return it }
-        val info = StreamCache.get(mediaItem.mediaId) ?: return fallback.createMediaSource(mediaItem)
+        val info = StreamCache.get(mediaItem.mediaId) ?: return unresolved.createMediaSource(mediaItem)
         if (StreamSelection.isLive(info)) return liveSource(info, mediaItem)
         val postLive = info.streamType == org.schabi.newpipe.extractor.stream.StreamType.POST_LIVE_STREAM
         val picked = StreamSelection.pick(info, mediaItem.mediaId)
@@ -801,7 +854,7 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
             (picked.video == null || picked.audio == null || PostLiveManifests.cached(picked.video) == null || PostLiveManifests.cached(picked.audio) == null)
         ) {
             AppLog.i("Skipii", "media source ${mediaItem.mediaId}: YouTube's manifest (live stream that just ended)")
-            return DashMediaSource.Factory(dataSourceFactory).createMediaSource(
+            return DashMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy).createMediaSource(
                 mediaItem.buildUpon().setUri(info.dashMpdUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD).build(),
             )
         }
@@ -829,9 +882,7 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
                 source(audio, info.duration, mediaItem),
             )
             picked.muxed != null -> source(picked.muxed, info.duration, mediaItem)
-            // Nothing playable: let the default factory fail on the watch URL so the
-            // player reports an error instead of hanging.
-            else -> fallback.createMediaSource(mediaItem)
+            else -> unresolved.createMediaSource(mediaItem)
         }
     }
 
@@ -853,14 +904,14 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
         val quality = height?.let { "${it}p" } ?: "Auto"
         if (info.hlsUrl.isNotBlank()) {
             AppLog.i("Skipii", "media source ${mediaItem.mediaId}: live, YouTube's HLS playlist (${segmentSec}s segments, ${config.targetOffsetMs / 1000}s behind the edge, $quality)")
-            return HlsMediaSource.Factory(dataSourceFactory)
+            return HlsMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy)
                 .setPlaylistParserFactory(LiveHlsParsers(height))
                 .createMediaSource(
                     mediaItem.buildUpon().setUri(info.hlsUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).setLiveConfiguration(config).build(),
                 )
         }
         AppLog.i("Skipii", "media source ${mediaItem.mediaId}: live, YouTube's DASH manifest (no HLS; ${segmentSec}s segments, $quality)")
-        return DashMediaSource.Factory(dataSourceFactory)
+        return DashMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy)
             .setManifestParser(LiveQualityParser(height))
             .createMediaSource(
                 mediaItem.buildUpon().setUri(info.dashMpdUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD).setLiveConfiguration(config).build(),
@@ -888,7 +939,7 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
             C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET, null, null, null, null,
             listOf(Period("0", 0, listOf(AdaptationSet(0, C.TRACK_TYPE_VIDEO, representations, emptyList(), emptyList(), emptyList())))),
         )
-        return DashMediaSource.Factory(dataSourceFactory).createMediaSource(manifest, mediaItem)
+        return DashMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy).createMediaSource(manifest, mediaItem)
     }
 
     /** A one-stream DASH manifest: segments of a just-ended live stream (made ahead, [PostLiveManifests]) or byte ranges of a plain link. */
@@ -903,12 +954,12 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
             val dash = runCatching {
                 val xml = manifestXml(stream, durationSec)!!
                 val manifest = DashManifestParser().parse(Uri.parse(url), ByteArrayInputStream(xml.toByteArray()))
-                DashMediaSource.Factory(dataSourceFactory).createMediaSource(manifest, mediaItem)
+                DashMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy).createMediaSource(manifest, mediaItem)
             }.getOrNull()
             if (dash != null) return dash
         }
         // Manifest generation failed: plain progressive still plays, just less efficiently.
-        return ProgressiveMediaSource.Factory(dataSourceFactory)
+        return ProgressiveMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy)
             .createMediaSource(mediaItem.buildUpon().setUri(url).build())
     }
 }

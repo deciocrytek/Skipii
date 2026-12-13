@@ -47,7 +47,11 @@
     <string name="player_error_refused">YouTube đã từ chối luồng phát. Hãy thử lại.</string>
     <string name="player_error_unplayable">Không thể phát video này.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Video này bị giới hạn độ tuổi và cần tài khoản YouTube để xem.</string>
+    <string name="player_error_age_restricted">Skipii phát video ẩn danh ngay cả khi bạn đã đăng nhập. Hãy mở video giới hạn độ tuổi này trên YouTube.</string>
+    <string name="player_error_login">Bạn cần đăng nhập để xem video này. Hãy mở video trên YouTube.</string>
+    <string name="player_error_response">YouTube trả về phản hồi không mong đợi. Hãy thử lại.</string>
+    <string name="player_error_service">YouTube tạm thời không hoạt động. Hãy thử lại sau.</string>
+    <string name="player_error_timeout">YouTube phản hồi quá chậm. Hãy kiểm tra kết nối và thử lại.</string>
     <string name="player_error_geo">Video này không có ở quốc gia của bạn.</string>
     <string name="player_error_bot_check">YouTube đang yêu cầu xác nhận bạn không phải là bot.</string>
     <string name="player_error_bot_check_hint">Bật rồi tắt chế độ máy bay thường sẽ khắc phục được.</string>

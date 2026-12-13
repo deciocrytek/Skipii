@@ -47,7 +47,11 @@
     <string name="player_error_refused">YouTube hat den Stream verweigert. Versuch es noch einmal.</string>
     <string name="player_error_unplayable">Dieses Video konnte nicht abgespielt werden.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Dieses Video ist altersbeschränkt und kann nur mit einem YouTube-Konto angesehen werden.</string>
+    <string name="player_error_age_restricted">Skipii spielt Videos auch nach der Anmeldung anonym ab. Öffne dieses Video mit Altersbeschränkung in YouTube.</string>
+    <string name="player_error_login">Zum Abspielen musst du angemeldet sein. Öffne das Video in YouTube.</string>
+    <string name="player_error_response">Unerwartete Antwort von YouTube. Versuche es erneut.</string>
+    <string name="player_error_service">YouTube ist vorübergehend nicht verfügbar. Versuche es später erneut.</string>
+    <string name="player_error_timeout">YouTube hat zu lange zum Antworten gebraucht. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="player_error_geo">Dieses Video ist in deinem Land nicht verfügbar.</string>
     <string name="player_error_bot_check">YouTube möchte bestätigt haben, dass du kein Bot bist.</string>
     <string name="player_error_bot_check_hint">Flugmodus kurz ein- und wieder ausschalten hilft meistens.</string>

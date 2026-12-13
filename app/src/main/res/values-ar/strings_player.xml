@@ -52,7 +52,11 @@
     <string name="player_error_refused">رفض YouTube البث. حاول مرة أخرى.</string>
     <string name="player_error_unplayable">تعذّر تشغيل هذا الفيديو.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">هذا الفيديو مقيّد بالفئة العمرية ويتطلب حساب YouTube لمشاهدته.</string>
+    <string name="player_error_age_restricted">يشغّل Skipii الفيديوهات بدون استخدام حسابك حتى بعد تسجيل الدخول. افتح هذا الفيديو المقيّد بالفئة العمرية في YouTube.</string>
+    <string name="player_error_login">تحتاج إلى تسجيل الدخول لمشاهدة هذا الفيديو. افتحه في YouTube.</string>
+    <string name="player_error_response">تلقينا ردًا غير متوقع من YouTube. حاول مرة أخرى.</string>
+    <string name="player_error_service">YouTube غير متاح مؤقتًا. حاول لاحقًا.</string>
+    <string name="player_error_timeout">تأخّر رد YouTube. تحقّق من اتصالك وحاول مرة أخرى.</string>
     <string name="player_error_geo">هذا الفيديو غير متاح في بلدك.</string>
     <string name="player_error_bot_check">يطلب YouTube تأكيد أنك لست روبوتًا.</string>
     <string name="player_error_bot_check_hint">تشغيل وضع الطيران ثم إيقافه يحل المشكلة عادةً.</string>

@@ -27,6 +27,8 @@ import androidx.media3.session.SessionToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -51,9 +53,9 @@ class PlayerState(private val scope: CoroutineScope) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    /** [error] is YouTube's bot check: the panel adds its own advice and Open in YouTube. */
-    var botCheck by mutableStateOf(false)
-        private set
+    private var failure by mutableStateOf<PlaybackFailure?>(null)
+    val botCheck get() = failure == PlaybackFailure.Bot
+    val offerYouTube get() = failure?.external == true
 
     var isPlaying by mutableStateOf(false)
         private set
@@ -147,7 +149,9 @@ class PlayerState(private val scope: CoroutineScope) {
 
     init {
         scope.launch {
-            snapshotFlow { Triple(current?.id, (isBuffering || (loading && details == null)) && BotCheck.waiting != current?.id, error == null) }
+            snapshotFlow { Triple(current?.id, isBuffering || (loading && details == null), error == null) }
+                .combine(BotCheck.waiting) { (id, loading, ok), waiting -> Triple(id, loading && id !in waiting, ok) }
+                .distinctUntilChanged()
                 .collectLatest { (id, waiting, noError) ->
                     stuck = false
                     // Waiting out a bot check has its own note under the spinner (and ends in its own panel): offering a
@@ -247,6 +251,7 @@ class PlayerState(private val scope: CoroutineScope) {
     private var loadJob: Job? = null
     /** A video picked before the service connection finished; started on connect. */
     private var pendingStart: VideoItem? = null
+    private var resumePaused = false
 
     // ── Queue ──
     // The player's playlist is always [current, ...queue]: opening a video swaps the
@@ -279,9 +284,9 @@ class PlayerState(private val scope: CoroutineScope) {
     val upNextCountdown: UpNextCountdown?
         get() = upNextCountdown(
             positionMs = positionMs,
-            durationMs = durationMs,
+            durationMs = ChapterPlayback.range?.endMs ?: durationMs,
             // A live stream has no end to count down to (its window's end is the live edge).
-            hasNext = upNext != null && !isLive,
+            hasNext = upNext != null && !isLive && !ChapterPlayback.looping && (ChapterPlayback.range == null || queue.isNotEmpty()),
             isPlaying = isPlaying,
             cancelled = upNextCancelledFor != null && upNextCancelledFor == current?.id,
         )
@@ -293,7 +298,14 @@ class PlayerState(private val scope: CoroutineScope) {
 
     fun open(item: VideoItem, expand: Boolean = true, startAtMs: Long? = null) {
         if (expand) expanded = true
-        if (current?.id == item.id && error == null) { startAtMs?.let(::seekTo); return }
+        if (current?.id == item.id && error == null) {
+            if (startAtMs != null) {
+                ChapterPlayback.clear()
+                seekTo(startAtMs)
+                if (controller?.playWhenReady == false) togglePlay()
+            }
+            return
+        }
         known[item.id] = item
         startAt = startAtMs?.let { item.id to it }
         show(item, startPlayback = true)
@@ -328,6 +340,9 @@ class PlayerState(private val scope: CoroutineScope) {
                 videoStale = true
             }
         }
+        pendingStart = null
+        networkCameBack = false
+        resumePaused = false
         retryOnNetwork = false
         upNextCancelledFor = null
         UpNextHold.setHold(false)
@@ -337,7 +352,7 @@ class PlayerState(private val scope: CoroutineScope) {
         liveChat.clearFor(item.id)
         details = null
         error = null
-        botCheck = false
+        failure = null
         firstFrameRendered = false
         videoAspect = 16f / 9f
         aspectFromFrames = false
@@ -369,8 +384,8 @@ class PlayerState(private val scope: CoroutineScope) {
                     // Opened from a bare id (a description link): the details fill in the title, channel, etc.
                     if (current?.id == d.item.id && current?.title.isNullOrBlank()) current = d.item
                     captions.useTracks(d.captions, d.item.id)
-                    if (!d.playable) error = str(R.string.player_error_no_stream)
-                    else if (startPlayback) startPlayback(d.item)
+                    if (!d.playable) fail(NoPlayableStream(formatsOffered = true))
+                    else if (startPlayback) startPlayback(d.item.copy(chapter = item.chapter))
                 }
                 .onFailure {
                     // Cancelled by the next open (a bot-check wait can last ~40 s): this
@@ -389,6 +404,12 @@ class PlayerState(private val scope: CoroutineScope) {
                     comments.load(item.id)
                 }
             loading = false
+            if (details != null && error == null) {
+                YouTube.refreshDownload(item.id)?.let { fresh ->
+                    details = fresh
+                    captions.useTracks(fresh.captions, item.id)
+                }
+            }
         }
     }
 
@@ -450,11 +471,19 @@ class PlayerState(private val scope: CoroutineScope) {
         }
     }
 
+    fun toggleQueuedChapter(video: VideoItem, part: ChapterRange) {
+        val index = queue.indexOfFirst { it.id == video.id && it.chapter?.startMs == part.startMs }
+        if (index >= 0) removeQueued(index) else addToQueue(video.copy(chapter = part))
+    }
+
     private fun mediaItemFor(item: VideoItem) = MediaItem.Builder()
         .setMediaId(item.id)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(item.title)
+                .setExtras(item.chapter?.extras())
+                // MediaMetadata equality ignores extras. Keep adjacent sections distinct for controllers.
+                .setSubtitle(item.chapter?.let { "${formatDuration(it.startMs)} · ${it.title}" })
                 .setArtist(item.channel)
                 .setArtworkUri(item.thumbnail?.toUri())
                 .apply { if (item.durationSec > 0) setDurationMs(item.durationSec * 1000L) }
@@ -468,14 +497,16 @@ class PlayerState(private val scope: CoroutineScope) {
         val linked = startAt?.takeIf { it.first == item.id }?.second
         startAt = null
         // A live stream opens at the live edge (its default position).
-        replaceCurrent(player, item, positionMs = linked ?: if (item.live) C.TIME_UNSET else ResumeStore.startPosition(item))
+        replaceCurrent(player, item, positionMs = linked ?: item.chapter?.startMs ?: if (item.live) C.TIME_UNSET else ResumeStore.startPosition(item))
         pendingList?.takeIf { it.first == item.id }?.let { (_, rest) ->
             pendingList = null
             clearQueue()
             rest.forEach { known[it.id] = it }
             player.addMediaItems(rest.map(::mediaItemFor))
         }
-        if (!wantBackground || !BackgroundPlay.shouldPauseOffScreen()) player.play()
+        if (resumePaused) player.pause()
+        else if (!wantBackground || !BackgroundPlay.shouldPauseOffScreen()) player.play()
+        resumePaused = false
     }
 
     /** Play all / Shuffle's videos after the first, queued once the first is in the current slot. */
@@ -597,7 +628,7 @@ class PlayerState(private val scope: CoroutineScope) {
         val player = controller ?: return
         upNextCancelledFor = null
         UpNextHold.setHold(false)
-        player.seekTo(player.currentMediaItemIndex + 1 + index, 0L)
+        player.seekTo(player.currentMediaItemIndex + 1 + index, queue.getOrNull(index)?.chapter?.startMs ?: 0L)
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }
@@ -652,7 +683,10 @@ class PlayerState(private val scope: CoroutineScope) {
         Downloads.syncQueue(queue)
     }
 
-    private fun itemFor(media: MediaItem): VideoItem = known[media.mediaId] ?: VideoItem(
+    private fun itemFor(media: MediaItem): VideoItem =
+        baseItem(media).copy(chapter = ChapterRange.read(media))
+
+    private fun baseItem(media: MediaItem): VideoItem = known[media.mediaId] ?: VideoItem(
         id = media.mediaId,
         title = media.mediaMetadata.title?.toString().orEmpty(),
         channel = media.mediaMetadata.artist?.toString().orEmpty(),
@@ -672,7 +706,7 @@ class PlayerState(private val scope: CoroutineScope) {
         if (swapping || media.mediaId.isBlank()) return
         // Keep the playlist as [current, ...queue]: finished items fall off the front.
         if (player.currentMediaItemIndex > 0) player.removeMediaItems(0, player.currentMediaItemIndex)
-        if (media.mediaId != current?.id) show(itemFor(media), startPlayback = false)
+        if (media.mediaId != current?.id) show(baseItem(media).copy(chapter = null), startPlayback = false)
     }
 
     // ── SponsorBlock (segments fetched by the service; read here for the UI) ──
@@ -907,9 +941,10 @@ class PlayerState(private val scope: CoroutineScope) {
     }
 
     private fun fail(t: Throwable) {
-        error = YouTube.friendlyError(t)
-        botCheck = t is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
-        retryOnNetwork = botCheck || generateSequence(t) { it.cause.takeIf { c -> c !== it } }.any { it is java.io.IOException }
+        val reason = playbackFailure(t)
+        failure = reason
+        error = str(reason.message)
+        retryOnNetwork = reason.reconnect
     }
 
     /**
@@ -938,15 +973,19 @@ class PlayerState(private val scope: CoroutineScope) {
         if (wantBackground || wantAside) { networkCameBack = true; return }
         networkCameBack = false
         AppLog.i(TAG, "network back: trying ${item.id} again")
+        val paused = controller?.let { it.currentMediaItem?.mediaId == item.id && !it.playWhenReady } == true
         retry(expand = false)
+        resumePaused = paused
     }
 
     /** Fresh links too: the cached ones may be exactly what YouTube refused. */
     fun retry(expand: Boolean = true) = current?.let { item ->
         StreamCache.invalidate(item.id)
         PlayerFallback.clearVisitors()
+        val resumeAt = controller?.takeIf { !isLive && it.currentMediaItem?.mediaId == item.id }
+            ?.currentPosition?.takeIf { it > 0 } ?: startAt?.takeIf { it.first == item.id }?.second
         current = null
-        open(item, expand = expand)
+        open(item, expand = expand, startAtMs = resumeAt)
     }
 
     /**
@@ -1001,6 +1040,7 @@ class PlayerState(private val scope: CoroutineScope) {
         if (isLive && ms > positionMs && liveEdgeMs > 0 && ms >= liveEdgeMs - LiveBehindMs / 2) { goLive(play = false); return }
         val max = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val to = ms.coerceIn(0L, max)
+        ChapterPlayback.range?.let { if (to !in it.startMs until it.endMs) ChapterPlayback.clear() }
         // A restored, not-yet-prepared item isn't known to be seekable, so Media3 drops a plain
         // seek (scrubs and chapter taps did nothing until play); seeking to the item itself is allowed.
         if (player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) player.seekTo(to)
@@ -1130,6 +1170,7 @@ class PlayerState(private val scope: CoroutineScope) {
     }
 
     fun close() {
+        pendingStart = null
         loadJob?.cancel()
         controller?.run { stop(); clearMediaItems() }
         queue = emptyList()
@@ -1145,7 +1186,7 @@ class PlayerState(private val scope: CoroutineScope) {
         liveChat.clearFor(null)
         captions.clear()
         error = null
-        botCheck = false
+        failure = null
         loading = false
     }
 
@@ -1199,7 +1240,7 @@ class PlayerState(private val scope: CoroutineScope) {
         val items = saved.map {
             VideoItem(
                 id = it.id, title = it.title, channel = it.channel, channelUrl = null, thumbnail = it.thumbnail,
-                avatar = null, durationSec = it.durationSec, views = -1, uploaded = null,
+                avatar = null, durationSec = it.durationSec, views = -1, uploaded = null, chapter = it.chapter,
             ).also { item -> known[item.id] = item }
         }
         AppLog.i(TAG, "restoring ${items.first().id} + ${items.size - 1} queued")
@@ -1246,7 +1287,10 @@ class PlayerState(private val scope: CoroutineScope) {
     internal val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             syncFromPlayer()
-            if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) rebuildQueue()
+            // Media3 can report a seek between chapters with the same media id as a position change only.
+            val advanced = !swapping && player.currentMediaItemIndex > 0
+            if (advanced) player.currentMediaItem?.let(::onPlayerMovedTo)
+            if (advanced || events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) rebuildQueue()
             if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && !engineOnOther(player)) autoplayAtEnd(player)
         }
 
@@ -1268,7 +1312,7 @@ class PlayerState(private val scope: CoroutineScope) {
         }
 
         override fun onPlayerError(e: PlaybackException) {
-            val status = (e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val status = e.httpStatus()
             val failedId = controller?.currentMediaItem?.mediaId
             AppLog.w(TAG, "playback error ${e.errorCodeName}${status?.let { " (HTTP $it)" } ?: ""} for $failedId", e)
             // Another video's error (the one being replaced, still in the player while this one's links load): not this one's.
@@ -1276,15 +1320,7 @@ class PlayerState(private val scope: CoroutineScope) {
             // The service is on it: fresh links for a refused or expired stream URL (StreamRecoverer), or a step down
             // from a format the decoder wouldn't start (DecoderStepDown). Its outcome comes through StreamRecovery.
             if (current != null && StreamRecovery.recovering == current?.id) return
-            botCheck = false
-            retryOnNetwork = e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-            error = when (e.errorCode) {
-                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> str(R.string.player_error_connection)
-                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> str(R.string.player_error_refused)
-                else -> str(R.string.player_error_unplayable)
-            }
+            fail(e)
         }
     }
 
@@ -1411,6 +1447,6 @@ internal fun <T> reorderList(items: List<T>, from: Int, to: Int): List<T>? {
 }
 
 internal fun queueTotalDurationSec(items: List<VideoItem>): Long =
-    items.sumOf { it.durationSec.coerceAtLeast(0L) }
+    items.sumOf { it.chapter?.durationMs?.div(1000) ?: it.durationSec.coerceAtLeast(0L) }
 
 private const val TAG = "Skipii"

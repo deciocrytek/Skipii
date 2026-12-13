@@ -108,7 +108,7 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
     /** The page's scroll, kept here so that back from one of its shorts the page is where it was. */
     val list = LazyListState()
 
-    val videos = FeedState(scope) { token -> filled(InnerTube.channelVideos(channelId(), token)) }
+    val videos = FeedState(scope) { token -> filled(InnerTube.channelVideos(channelId(), token, home?.tabs?.get(ChannelTab.Videos))) }
     val shorts = FeedState(scope) { token -> InnerTube.channelShorts(channelId(), tabParams(ChannelTab.Shorts), token) }
     var playlists by mutableStateOf<List<PlaylistRef>>(emptyList())
         private set
@@ -291,16 +291,20 @@ fun ChannelScreen(
     val current = state.current
     val hasTabs = tabs.size > 1
     LaunchedEffect(state.details, current) { state.ensureLoaded(current) }
-    val shownCount = when (current) {
-        ChannelTab.Videos -> state.videos.videos.size
-        ChannelTab.Shorts -> state.shorts.videos.size
-        ChannelTab.Playlists -> state.playlists.size
-        ChannelTab.Home -> 0
+    val feed = when (current) {
+        ChannelTab.Videos -> state.videos
+        ChannelTab.Shorts -> state.shorts
+        else -> null
     }
-    val nearEnd by remember {
+    val nearEnd by remember(list) {
         derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 }
     }
-    LaunchedEffect(nearEnd, current, shownCount) { if (nearEnd && shownCount > 0) state.loadMore() }
+    // A page can contain only duplicates or filtered uploads. The token still advances.
+    LaunchedEffect(state, nearEnd, current, feed?.nextToken, feed?.generation, state.playlists.size) {
+        if (!nearEnd) return@LaunchedEffect
+        if (feed != null && feed.error == null && !feed.pausePaging) feed.loadMore()
+        if (current == ChannelTab.Playlists && state.playlistsError == null) state.loadMore()
+    }
 
     // Where the list's content starts (the header's height), for keeping the tabs in place on a switch.
     var topPx by remember { mutableFloatStateOf(0f) }
@@ -316,7 +320,7 @@ fun ChannelScreen(
     // spinner, then the sort chips, then videos), so the tabs are held there until a finger scrolls.
     var holdTabs by remember { mutableStateOf(false) }
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) holdTabs = false } }
-    LaunchedEffect(holdTabs, current, shownCount, state.videos.chips.size, state.videos.chip) {
+    LaunchedEffect(holdTabs, current, feed?.videos?.size ?: state.playlists.size, state.videos.chips.size, state.videos.chip) {
         if (holdTabs) list.scrollToItem(1, (topPx - statusPx).roundToInt())
     }
     fun holdIfPinned() { if (tabsAbove(topPx)) holdTabs = true }
@@ -391,8 +395,7 @@ fun ChannelScreen(
                                 val feed = state.videos
                                 if (feed.chips.size > 1) item(key = "sorts") { SortChips(feed.chips, feed.chip) { holdIfPinned(); feed.selectChip(it) } }
                                 videoCards(feed.videos, columns, onOpen)
-                                feedTail(feed.loading || feed.hasMore || feed.waiting, feed.error.takeIf { feed.videos.isEmpty() }, feed::refresh,
-                                    empty = if (feed.loadedEmpty) R.string.ui_channel_no_videos else null, alone = feed.videos.isEmpty())
+                                channelFeedTail(feed, R.string.ui_channel_no_videos)
                             }
                             ChannelTab.Shorts -> {
                                 val feed = state.shorts
@@ -404,13 +407,12 @@ fun ChannelScreen(
                                         repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                                     }
                                 }
-                                feedTail(feed.loading || feed.hasMore || feed.waiting, feed.error.takeIf { feed.videos.isEmpty() }, feed::refresh,
-                                    empty = if (feed.loadedEmpty) R.string.ui_channel_no_shorts else null, alone = feed.videos.isEmpty())
+                                channelFeedTail(feed, R.string.ui_channel_no_shorts)
                             }
                             ChannelTab.Playlists -> {
                                 items(state.playlists, key = { "playlist-" + it.id }) { p -> PlaylistRow(p) { onOpenPlaylist(p) } }
-                                feedTail(state.playlistsLoading || state.playlistsHaveMore || !state.playlistsTried, state.playlistsError.takeIf { state.playlists.isEmpty() },
-                                    { state.loadPlaylists(more = false) }, empty = if (state.playlistsEmpty) R.string.ui_channel_no_playlists else null,
+                                feedTail(state.playlistsLoading || state.playlistsHaveMore || !state.playlistsTried, state.playlistsError,
+                                    { state.loadPlaylists(more = state.playlistsHaveMore) }, empty = if (state.playlistsEmpty) R.string.ui_channel_no_playlists else null,
                                     alone = state.playlists.isEmpty())
                             }
                         }
@@ -482,9 +484,21 @@ private fun LazyListScope.homeTab(
     }
 }
 
+private fun LazyListScope.channelFeedTail(feed: FeedState, emptyLabel: Int) {
+    if (feed.hasMore && feed.pausePaging && !feed.loading && feed.error == null) {
+        item {
+            Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
+                PillButton(stringResource(R.string.feed_load_more), feed::loadMore)
+            }
+        }
+    } else {
+        feedTail(feed.loading || feed.hasMore || feed.waiting, feed.error, feed::retryPage,
+            empty = emptyLabel.takeIf { feed.loadedEmpty && !feed.hasMore }, alone = feed.videos.isEmpty())
+    }
+}
+
 /**
- * The list's end for a tab: a spinner while there's more, the error with Try again when nothing
- * loaded, or the tab's own empty note ([empty]). No keys (rule 8: a keyed trailing loader pins the list).
+ * The list's end for a tab: a spinner, a retry for any failed page, or the tab's own empty note ([empty]). No keys (rule 8: a keyed trailing loader pins the list).
  * While the tab has nothing yet ([alone]) it takes the page's height, so a tab picked from the pinned
  * row can still sit right under it (a shorter list would scroll back to the profile).
  */

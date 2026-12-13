@@ -48,7 +48,11 @@
     <string name="player_error_refused">O YouTube recusou o stream. Tente de novo.</string>
     <string name="player_error_unplayable">Não foi possível reproduzir este vídeo.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Este vídeo tem restrição de idade e precisa de uma conta do YouTube para ser assistido.</string>
+    <string name="player_error_age_restricted">O Skipii reproduz vídeos anonimamente mesmo com a sessão iniciada. Abra este vídeo com restrição de idade no YouTube.</string>
+    <string name="player_error_login">É preciso fazer login para assistir a este vídeo. Abra-o no YouTube.</string>
+    <string name="player_error_response">Resposta inesperada do YouTube. Tente novamente.</string>
+    <string name="player_error_service">O YouTube está temporariamente indisponível. Tente mais tarde.</string>
+    <string name="player_error_timeout">O YouTube demorou para responder. Verifique sua conexão e tente novamente.</string>
     <string name="player_error_geo">Este vídeo não está disponível no seu país.</string>
     <string name="player_error_bot_check">O YouTube está pedindo para confirmar que você não é um robô.</string>
     <string name="player_error_bot_check_hint">Ativar e desativar o modo avião geralmente resolve.</string>

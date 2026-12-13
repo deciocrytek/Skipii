@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Download
@@ -1015,9 +1016,21 @@ private fun RowScope.MiniDetails(state: PlayerState, interactive: Boolean) {
     val item = state.current ?: return
     Box(Modifier.weight(1f).fillMaxHeight()) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            val part = ChapterPlayback.range
+            val next = state.queue.firstOrNull()
             Column(Modifier.weight(1f)) {
-                Text(item.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(item.channel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(part?.title ?: item.title, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (next == null) {
+                    Text(if (part == null) item.channel else item.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else Row(Modifier.fillMaxWidth().pressable(enabled = interactive) { state.sheet = PlayerSheet.Queue },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.ui_queue), tint = c.primary, modifier = Modifier.size(17.dp))
+                    Text(" ${state.queue.size}  ", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.primary)
+                    Text(next.chapter?.title ?: next.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Spacer(Modifier.width(8.dp))
             MorphPlayButton(
@@ -1041,8 +1054,10 @@ private fun RowScope.MiniDetails(state: PlayerState, interactive: Boolean) {
                 .drawBehind {
                     val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
                     drawRoundRect(trackColor, cornerRadius = r)
-                    val span = state.seekSpanMs
-                    val progress = if (span > 0) (state.shownPositionMs.toFloat() / span).coerceIn(0f, 1f) else 0f
+                    val part = ChapterPlayback.range
+                    val span = part?.durationMs ?: state.seekSpanMs
+                    val elapsed = state.shownPositionMs - (part?.startMs ?: 0L)
+                    val progress = if (span > 0) (elapsed.toFloat() / span).coerceIn(0f, 1f) else 0f
                     if (progress > 0f) {
                         drawRoundRect(fillColor, size = androidx.compose.ui.geometry.Size(size.width * progress, size.height), cornerRadius = r)
                     }

@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Ajouter un chapitre à la file</string>
+    <string name="chapter_add">Ajouter %1$s à la file</string>
+    <string name="chapter_loop">Lire %1$s en boucle</string>
+    <string name="chapter_full">Reprendre la vidéo entière</string>
+    <string name="chapter_none">Aucun chapitre disponible pour cette vidéo.</string>
+    <string name="chapter_resume">Reprendre à %1$s</string>
+    <string name="chapter_restart">Recommencer ce chapitre</string>
+    <string name="chapter_rewind">Reculer de 10 secondes</string>
+    <string name="chapter_from_start">Recommencer</string>
+</resources>

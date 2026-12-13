@@ -117,7 +117,7 @@ internal fun compactDurationFromMs(ms: Long): CompactDuration? {
  * On the next launch the UI puts it back, paused, at the video's [ResumeStore] position.
  */
 object SavedSession {
-    class Entry(val id: String, val title: String, val channel: String, val thumbnail: String?, val durationSec: Long)
+    class Entry(val id: String, val title: String, val channel: String, val thumbnail: String?, val durationSec: Long, val chapter: ChapterRange? = null)
 
     private var prefs: SharedPreferences? = null
 
@@ -132,7 +132,8 @@ object SavedSession {
             val array = JSONArray(raw)
             (0 until array.length()).map { i ->
                 val o = array.getJSONObject(i)
-                Entry(o.getString("id"), o.optString("title"), o.optString("channel"), o.optString("thumbnail").ifBlank { null }, o.optLong("duration"))
+                Entry(o.getString("id"), o.optString("title"), o.optString("channel"), o.optString("thumbnail").ifBlank { null }, o.optLong("duration"),
+                    ChapterRange.from(o.optString("chapter"), o.optLong("start"), o.optLong("end")))
             }
         } catch (e: JSONException) {
             // Unreadable (older format, partial write): start clean rather than fail every launch.
@@ -149,7 +150,8 @@ object SavedSession {
         items.forEach {
             array.put(
                 JSONObject().put("id", it.id).put("title", it.title).put("channel", it.channel)
-                    .put("thumbnail", it.thumbnail.orEmpty()).put("duration", it.durationSec),
+                    .put("thumbnail", it.thumbnail.orEmpty()).put("duration", it.durationSec)
+                    .apply { it.chapter?.let { part -> put("chapter", part.title).put("start", part.startMs).put("end", part.endMs) } },
             )
         }
         edit.putString("items", array.toString()).apply()
@@ -166,6 +168,26 @@ class SessionSaver : Player.Listener {
          * the emptied player again a moment later, by then into the next person's files.
          */
         var hold = false
+
+        fun saveQueue(player: Player) {
+            if (hold) return
+            // Without the UI connected nothing trims finished items off the front: start at the current one.
+            val from = player.currentMediaItemIndex.takeIf { player.mediaItemCount > 0 } ?: 0
+            SavedSession.save(
+                (from until player.mediaItemCount).map { i ->
+                    val media = player.getMediaItemAt(i)
+                    val meta = media.mediaMetadata
+                    SavedSession.Entry(
+                        id = media.mediaId,
+                        title = meta.title?.toString().orEmpty(),
+                        channel = meta.artist?.toString().orEmpty(),
+                        thumbnail = meta.artworkUri?.toString(),
+                        durationSec = (meta.durationMs ?: 0L) / 1000,
+                        chapter = if (i == from) ChapterPlayback.range?.takeUnless { ChapterPlayback.looping } else ChapterRange.read(media),
+                    )
+                }.filter { it.id.isNotBlank() },
+            )
+        }
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
@@ -174,21 +196,7 @@ class SessionSaver : Player.Listener {
             hold = false
         }
         if (!events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED)) return
-        // Without the UI connected nothing trims finished items off the front: start at the current one.
-        val from = player.currentMediaItemIndex.takeIf { player.mediaItemCount > 0 } ?: 0
-        SavedSession.save(
-            (from until player.mediaItemCount).map { i ->
-                val media = player.getMediaItemAt(i)
-                val meta = media.mediaMetadata
-                SavedSession.Entry(
-                    id = media.mediaId,
-                    title = meta.title?.toString().orEmpty(),
-                    channel = meta.artist?.toString().orEmpty(),
-                    thumbnail = meta.artworkUri?.toString(),
-                    durationSec = (meta.durationMs ?: 0L) / 1000,
-                )
-            }.filter { it.id.isNotBlank() },
-        )
+        saveQueue(player)
     }
 }
 

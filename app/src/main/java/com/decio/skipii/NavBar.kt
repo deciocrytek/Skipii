@@ -209,7 +209,7 @@ internal fun NavPill(
     val tools = barTools(player, pip)
     val hasChapters = !player.details?.chapters.isNullOrEmpty()
     val chapterRows = rememberChapterRowHeights(player)
-    SideEffect { bar.tools = tools; bar.hasChapters = hasChapters; bar.chapterRows = chapterRows }
+    SideEffect { bar.tools = tools; bar.hasChapters = hasChapters; bar.hasQueue = player.queue.isNotEmpty(); bar.chapterRows = chapterRows }
     val sheets = rememberStoryboardSheets(player)
     // The player's row is wider than the tab bar; on a narrower window it shrinks to fit.
     val rowScale = with(density) { (maxBarWidth / CompactBarWidth.toPx()).coerceAtMost(1f) }
@@ -653,7 +653,7 @@ private fun BurstBubble(burst: BarBurst, anchors: BarAnchors, bar: PlayerBarStat
                 layout(0, 0) {
                     val button = anchors.rect(anchors.controls[if (side < 0) 0 else 2], within = anchors.outer)
                     val x = (button?.center?.x ?: 0f) - bubble.width / 2f
-                    val top = (button?.top ?: 0f) - PlayerBarPadding.toPx() - TickerHeight.toPx() * bar.ticker.value
+                    val top = (button?.top ?: 0f) - PlayerBarPadding.toPx() - TickerHeight.toPx() * bar.tickerAmount
                     bubble.place(x.roundToInt(), (top - bubble.height - 10.dp.toPx()).roundToInt())
                 }
             }

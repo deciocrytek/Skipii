@@ -85,7 +85,7 @@ object ShortsBank {
     var next: String? = null
         private set
 
-    private val upstream by lazy { OkHttpDataSource.Factory(Net.client).setUserAgent(Net.USER_AGENT) }
+    private val upstream by lazy { OkHttpDataSource.Factory(Net.client).setUserAgent(Net.USER_AGENT).setContentTypePredicate(::acceptsMediaType) }
 
     /** Identifies whose feed the bank belongs to (person + signed-in status + brand channel). */
     internal fun currentOwner(): String = ownerKeyFor(People.activeId, Account.signedIn, Account.jar.pageId)
@@ -200,7 +200,7 @@ object ShortsBank {
 
     /** A short's video + audio from its manifests, read through the cache (network only for what isn't in it). */
     fun mediaSource(video: Track, audio: Track, mediaItem: MediaItem): MediaSource {
-        val sources = DashMediaSource.Factory(dataSourceFactory())
+        val sources = DashMediaSource.Factory(dataSourceFactory()).setLoadErrorHandlingPolicy(MediaLoadPolicy)
         fun one(t: Track) = sources.createMediaSource(DashManifestParser().parse(Uri.parse(t.url), t.manifest.byteInputStream()), mediaItem)
         return MergingMediaSource(true, true, one(video), one(audio))
     }

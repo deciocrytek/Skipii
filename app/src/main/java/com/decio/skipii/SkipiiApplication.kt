@@ -61,10 +61,8 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         ShortsBank.init(this)
         AppUpdate.init(this)
         // Compose state kept in an object must be created here, on the main thread, before any
-        // composition. An object first touched on a background thread (BotCheck from PlayerFallback's
-        // request) made its state after the player's composition snapshot was taken, and reading it
-        // there crashed: "Reading a state that was created after the snapshot was taken" (2026-11-21).
-        listOf<Any>(BotCheck, StreamRecovery, ChannelNames, Dismissed, IncomingLinks, StatusBarOverVideo, SharedVideoTexture, VideoFrames, LiveSetting, LiveReminders, Downloads, WatchedStore, RecentVideos, FeedFilters, SubscriptionGroups, OpenDownloads)
+        // composition. BotCheck is now a StateFlow collected by each screen.
+        listOf<Any>(StreamRecovery, ChannelNames, Dismissed, IncomingLinks, StatusBarOverVideo, SharedVideoTexture, VideoFrames, LiveSetting, LiveReminders, Downloads, WatchedStore, RecentVideos, FeedFilters, SubscriptionGroups, OpenDownloads)
             .forEach { it.hashCode() }
         // Stream URLs are bound to the network they were fetched on: forget them on a switch.
         val cm = getSystemService(android.net.ConnectivityManager::class.java)
@@ -79,7 +77,6 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
                     Net.onWifi = cm.getNetworkCapabilities(network)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
                     // Any network that wasn't there before, the first one too (the app may have started offline).
                     val changed = last != network || down
-                    if (last != null && changed) StreamCache.invalidateAll()
                     if (last != network || down) AppLog.i("Skipii", "network: ${if (last == null) "connected" else if (last == network) "back" else "switched"}")
                     // Connections on the old network are dead; a load stuck on one starts over now.
                     if (changed) Net.networkChanged(up = true, first = last == null)

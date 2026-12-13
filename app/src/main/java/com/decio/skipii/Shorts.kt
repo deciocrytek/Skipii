@@ -75,6 +75,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -322,9 +323,7 @@ internal fun isBotCheckOrRateLimit(t: Throwable): Boolean =
             it is org.schabi.newpipe.extractor.exceptions.ReCaptchaException
     }
 
-internal fun isNetworkRetryable(t: Throwable): Boolean =
-    isBotCheckOrRateLimit(t) ||
-        generateSequence(t) { it.cause.takeIf { c -> c !== it } }.any { it is java.io.IOException }
+internal fun isNetworkRetryable(t: Throwable): Boolean = playbackFailure(t).reconnect
 
 internal fun decideShortsPageRequest(
     inList: Boolean,
@@ -431,8 +430,8 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
 
     val details = mutableStateMapOf<String, VideoDetails>()
     val failed = mutableStateMapOf<String, String>()
-    /** Whether [failed]'s entry for a Short was YouTube's bot check (shows Open in YouTube + network hint). */
-    val failedBotCheck = mutableStateMapOf<String, Boolean>()
+    /** The reason determines which actions to show for a failed Short. */
+    internal val failureKinds = mutableStateMapOf<String, PlaybackFailure>()
     private val failedRetryOnNetwork = HashSet<String>()
     private val detailJobs = HashMap<String, Job>()
     /** Width / height of the frames actually decoded (better than the stream's numbers). */
@@ -543,8 +542,11 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         failedRetryOnNetwork.clear()
         retryIds.forEach { id ->
             failed.remove(id)
-            failedBotCheck.remove(id)
+            failureKinds.remove(id)
             StreamCache.invalidate(id)
+            preparedTracks.keys.removeAll { it.first == id }
+            details.remove(id)
+            pool.forEach { if (it.id == id && it.prepared) it.unprepare() }
         }
         if (retryIds.isEmpty()) return
         if (active && foreground && !covered) {
@@ -598,7 +600,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         details.clear()
         stubIds.clear()
         failed.clear()
-        failedBotCheck.clear()
+        failureKinds.clear()
         failedRetryOnNetwork.clear()
         aspects.clear()
         decodedHeights.clear()
@@ -646,7 +648,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         details.clear()
         stubIds.clear()
         failed.clear()
-        failedBotCheck.clear()
+        failureKinds.clear()
         failedRetryOnNetwork.clear()
         bankCooldownUntil = 0L
         bankBotStrikes = 0
@@ -890,7 +892,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         if (page == index) return
         val oldId = items.getOrNull(index)?.id
         // If the Short being left behind was waiting on a bot-check retry, cancel it immediately.
-        if (oldId != null && BotCheck.waiting == oldId) detailJobs.remove(oldId)?.cancel()
+        if (oldId != null && oldId in BotCheck.waiting.value) detailJobs.remove(oldId)?.cancel()
         watchReporter.finish(currentPositionMs())
         assigned[index]?.exo?.let { it.playWhenReady = false; it.setSeekParameters(SeekParameters.EXACT); it.seekTo(0) }
         scrub = null
@@ -1386,7 +1388,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         detailJobs[id] = scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val d = YouTube.details(id, wait = false, shortWait = isCurrent, allowPartial = false)
+                    val d = YouTube.liveDetails(id, wait = false, shortWait = isCurrent, allowPartial = false)
                     val info = StreamCache.get(id)
                     val tracks = info?.let { ShortsBank.tracks(it, target) }
                     d to tracks
@@ -1397,7 +1399,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
                 bankCooldownUntil = 0L
                 prefetchCooldownUntil = 0L
                 failed.remove(id)
-                failedBotCheck.remove(id)
+                failureKinds.remove(id)
                 failedRetryOnNetwork.remove(id)
                 stubIds.remove(id)
                 details[id] = d
@@ -1422,9 +1424,9 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
                         return@onFailure
                     }
                 }
-                val isBot = it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+                val reason = playbackFailure(it)
                 failed[id] = YouTube.friendlyError(it)
-                failedBotCheck[id] = isBot
+                failureKinds[id] = reason
                 if (isNetworkRetryable(it)) failedRetryOnNetwork.add(id) else failedRetryOnNetwork.remove(id)
             }
         }
@@ -1434,7 +1436,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     fun retryShort(id: String) {
         detailJobs.remove(id)?.cancel()
         failed.remove(id)
-        failedBotCheck.remove(id)
+        failureKinds.remove(id)
         failedRetryOnNetwork.remove(id)
         details.remove(id)
         preparedTracks.keys.removeAll { it.first == id }
@@ -1471,7 +1473,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
             return
         }
         // An expired or network-bound link (HTTP 403): fresh links once, as the main player does.
-        if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && player.retry()) {
+        if (error.shouldRefreshLinks() && player.retry()) {
             AppLog.i(TAG, "shorts: stream refused for $id; fetching fresh links")
             StreamCache.invalidate(id)
             preparedTracks.keys.removeAll { it.first == id }
@@ -1496,7 +1498,10 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
             }
         }
         AppLog.w(TAG, "shorts: playback error for $id (${error.errorCodeName})", error)
-        failed[id] = str(R.string.shorts_cant_play_now)
+        val reason = playbackFailure(error)
+        failed[id] = str(reason.message)
+        failureKinds[id] = reason
+        if (reason.reconnect) failedRetryOnNetwork.add(id)
     }
 
     internal fun onPlayingChanged(player: ShortPlayer, isPlaying: Boolean) {
@@ -2386,13 +2391,13 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
         )
         when {
             failure != null -> {
-                val isBotCheck = shorts.failedBotCheck[item.id] == true
+                val reason = shorts.failureKinds[item.id]
                 val context = LocalContext.current
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f)))
                 Column(Modifier.align(Alignment.Center).padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.shorts_cant_play_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(6.dp))
-                    if (isBotCheck) {
+                    if (reason == PlaybackFailure.Bot) {
                         Text(stringResource(R.string.player_error_bot_check), color = Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(4.dp))
                         Text(stringResource(YouTube.botCheckHintRes()), color = Ink.copy(alpha = 0.8f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
@@ -2407,7 +2412,7 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
                         Box(
                             Modifier.pressable(onClick = { shorts.retryShort(item.id) }).clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 9.dp),
                         ) { Text(stringResource(R.string.shorts_try_again), color = Color(0xFF141414), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
-                        if (isBotCheck) {
+                        if (reason?.external == true) {
                             Box(
                                 Modifier.pressable(onClick = { shorts.openInYouTube(context, item.id) }).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 18.dp, vertical = 9.dp),
                             ) { Text(stringResource(R.string.video_open_in_youtube), color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
@@ -2417,7 +2422,7 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
             }
             onScreen && shorts.buffering -> Column(Modifier.align(Alignment.Center).padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = Ink, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
-                if (BotCheck.waiting == item.id) {
+                if (item.id in BotCheck.waiting.collectAsState().value) {
                     Spacer(Modifier.height(12.dp))
                     Text(
                         stringResource(R.string.video_bot_check_waiting),

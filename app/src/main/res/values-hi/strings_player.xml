@@ -48,7 +48,11 @@
     <string name="player_error_refused">YouTube ने स्ट्रीम देने से मना कर दिया. फिर से कोशिश करें.</string>
     <string name="player_error_unplayable">यह वीडियो नहीं चल सका.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">इस वीडियो पर उम्र की पाबंदी है. इसे देखने के लिए YouTube खाता चाहिए.</string>
+    <string name="player_error_age_restricted">साइन इन होने पर भी Skipii वीडियो चलाने के लिए आपके खाते का इस्तेमाल नहीं करता। उम्र की पाबंदी वाला यह वीडियो YouTube में खोलें।</string>
+    <string name="player_error_login">यह वीडियो देखने के लिए साइन इन करना ज़रूरी है। इसे YouTube में खोलें।</string>
+    <string name="player_error_response">YouTube से अनपेक्षित जवाब मिला। फिर कोशिश करें।</string>
+    <string name="player_error_service">YouTube अभी उपलब्ध नहीं है। बाद में फिर कोशिश करें।</string>
+    <string name="player_error_timeout">YouTube ने जवाब देने में बहुत समय लिया। कनेक्शन जाँचें और फिर कोशिश करें।</string>
     <string name="player_error_geo">यह वीडियो आपके देश में उपलब्ध नहीं है.</string>
     <string name="player_error_bot_check">YouTube पुष्टि करना चाहता है कि आप बॉट नहीं हैं.</string>
     <string name="player_error_bot_check_hint">हवाई जहाज़ मोड चालू करके फिर बंद करने से आमतौर पर यह ठीक हो जाता है.</string>

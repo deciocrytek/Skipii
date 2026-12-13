@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">إضافة فصل إلى قائمة الانتظار</string>
+    <string name="chapter_add">إضافة %1$s إلى قائمة الانتظار</string>
+    <string name="chapter_loop">تكرار %1$s</string>
+    <string name="chapter_full">متابعة الفيديو كاملاً</string>
+    <string name="chapter_none">لا تتوفّر فصول لهذا الفيديو.</string>
+    <string name="chapter_resume">استئناف من %1$s</string>
+    <string name="chapter_restart">إعادة هذا الفصل من البداية</string>
+    <string name="chapter_rewind">الرجوع 10 ثوانٍ</string>
+    <string name="chapter_from_start">البدء من جديد</string>
+</resources>

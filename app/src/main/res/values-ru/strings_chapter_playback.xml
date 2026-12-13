@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Добавить главу в очередь</string>
+    <string name="chapter_add">Добавить %1$s в очередь</string>
+    <string name="chapter_loop">Повторять %1$s</string>
+    <string name="chapter_full">Продолжить просмотр всего видео</string>
+    <string name="chapter_none">В этом видео нет доступных глав.</string>
+    <string name="chapter_resume">Продолжить с %1$s</string>
+    <string name="chapter_restart">Начать главу заново</string>
+    <string name="chapter_rewind">Назад на 10 секунд</string>
+    <string name="chapter_from_start">Начать сначала</string>
+</resources>

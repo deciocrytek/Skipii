@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">कतार में चैप्टर जोड़ें</string>
+    <string name="chapter_add">%1$s को कतार में जोड़ें</string>
+    <string name="chapter_loop">%1$s को दोहराएँ</string>
+    <string name="chapter_full">पूरा वीडियो जारी रखें</string>
+    <string name="chapter_none">इस वीडियो में कोई चैप्टर उपलब्ध नहीं है।</string>
+    <string name="chapter_resume">%1$s से जारी रखें</string>
+    <string name="chapter_restart">यह चैप्टर फिर से शुरू करें</string>
+    <string name="chapter_rewind">10 सेकंड पीछे जाएँ</string>
+    <string name="chapter_from_start">शुरू से चलाएँ</string>
+</resources>

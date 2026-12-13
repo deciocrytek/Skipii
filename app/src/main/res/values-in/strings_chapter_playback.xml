@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Tambahkan bab ke antrean</string>
+    <string name="chapter_add">Tambahkan %1$s ke antrean</string>
+    <string name="chapter_loop">Ulangi %1$s</string>
+    <string name="chapter_full">Lanjutkan video lengkap</string>
+    <string name="chapter_none">Tidak ada bab untuk video ini.</string>
+    <string name="chapter_resume">Lanjutkan dari %1$s</string>
+    <string name="chapter_restart">Mulai ulang bab ini</string>
+    <string name="chapter_rewind">Mundur 10 detik</string>
+    <string name="chapter_from_start">Mulai dari awal</string>
+</resources>

@@ -173,22 +173,19 @@ fun HomeScreen(
         } else if (People.isGuest) {
             GuestHome(lib.top, contentPadding.withTop(top), onOpen, onSearch = onSearch, scrollToTop = scrollToTop, indicatorTop = top)
         } else {
-            LazyColumn(contentPadding = contentPadding.withTop(top)) {
-                item {
-                    EmptyState(
-                        icon = Icons.Rounded.Subscriptions,
-                        title = stringResource(R.string.ui_home_signed_out_title),
-                        body = stringResource(R.string.ui_home_signed_out_body),
-                        action = {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                PillButton(stringResource(R.string.ui_sign_in_with_google), onSignIn)
-                                Spacer(Modifier.height(12.dp))
-                                TextLink(stringResource(R.string.ui_search_instead), onSearch)
-                            }
-                        },
-                    )
+            // The same anonymous charts as Guest. Sign-in stays one tap away.
+            LaunchedEffect(lib.top) { lib.top.ensureLoaded() }
+            FeedList(lib.top, contentPadding.withTop(top), onOpen, scrollToTop = scrollToTop, indicatorTop = top, header = {
+                item(key = "discover") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.people_guest_top), fontFamily = RoundedHeavy,
+                            fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                        CircleAction(Icons.Rounded.Search, stringResource(R.string.app_tab_search), onSearch)
+                        PillButton(stringResource(R.string.ui_sign_in), onSignIn)
+                    }
                 }
-            }
+            })
         }
     }
 }
@@ -597,7 +594,7 @@ private fun ContinueWatchingCard(video: VideoItem, onClick: () -> Unit) {
 }
 
 @Composable
-private fun formatRemainingLabel(parts: CompactDuration): String = when {
+internal fun formatRemainingLabel(parts: CompactDuration): String = when {
     parts.underOneMinute -> stringResource(R.string.ui_remaining_under_min)
     parts.hours > 0 && parts.minutes > 0 -> stringResource(R.string.ui_remaining_hr_min, parts.hours, parts.minutes)
     parts.hours > 0 -> stringResource(R.string.ui_remaining_hr, parts.hours)

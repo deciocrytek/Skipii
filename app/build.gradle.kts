@@ -13,10 +13,11 @@ android {
 
     defaultConfig {
         applicationId = "com.skipii"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
-        versionCode = 167
-        versionName = "0.6.28"
+        versionCode = 169
+        versionName = "0.6.30"
     }
 
     buildTypes {
@@ -91,6 +92,7 @@ dependencies {
     implementation("androidx.window:window:1.3.0")
 
     // Parser tests run on the JVM against real InnerTube responses (src/test/resources).
+    androidTestImplementation("androidx.test:runner:1.6.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

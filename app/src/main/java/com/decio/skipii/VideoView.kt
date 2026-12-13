@@ -98,6 +98,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -485,8 +486,9 @@ fun VideoContent(
             CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.align(Alignment.Center).size(36.dp))
         }
         // Waiting out a bot check (BotCheck): the spinner says why this is taking a while.
+        val waiting by BotCheck.waiting.collectAsState()
         val botWait by animateFloatAsState(
-            if (!controlsVisible && BotCheck.waiting != null && BotCheck.waiting == state.current?.id) 1f else 0f,
+            if (!controlsVisible && state.current?.id in waiting) 1f else 0f,
             label = "botWait",
         )
         if (botWait > 0f) {
@@ -2119,7 +2121,7 @@ internal fun BoxScope.ErrorPanel(message: String, state: PlayerState, onCollapse
     val context = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
     Column(
-        Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+        Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(Icons.Rounded.ErrorOutline, null, tint = Color.White, modifier = Modifier.size(28.dp))
@@ -2129,7 +2131,7 @@ internal fun BoxScope.ErrorPanel(message: String, state: PlayerState, onCollapse
             Spacer(Modifier.height(4.dp))
             Text(stringResource(YouTube.botCheckHintRes()), color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
         } else {
-            Text(message, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
+            Text(message, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(12.dp))
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -2140,7 +2142,7 @@ internal fun BoxScope.ErrorPanel(message: String, state: PlayerState, onCollapse
             Box(
                 Modifier.pressable(onClick = state::retry).clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 9.dp),
             ) { Text(stringResource(R.string.video_try_again), color = Color(0xFF141414), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
-            if (state.botCheck) {
+            if (state.offerYouTube) {
                 Box(
                     Modifier.pressable(onClick = { state.openInYouTube(context) }).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 18.dp, vertical = 9.dp),
                 ) { Text(stringResource(R.string.video_open_in_youtube), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }

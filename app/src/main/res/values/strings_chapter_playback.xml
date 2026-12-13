@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Queue a chapter</string>
+    <string name="chapter_add">Add %1$s to queue</string>
+    <string name="chapter_loop">Loop %1$s</string>
+    <string name="chapter_full">Continue with full video</string>
+    <string name="chapter_none">No chapters available for this video.</string>
+    <string name="chapter_resume">Resume at %1$s</string>
+    <string name="chapter_restart">Restart this chapter</string>
+    <string name="chapter_rewind">Go back 10 seconds</string>
+    <string name="chapter_from_start">Start over</string>
+</resources>

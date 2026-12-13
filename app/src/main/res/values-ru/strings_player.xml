@@ -50,7 +50,11 @@
     <string name="player_error_refused">YouTube отказал в потоке. Повторите попытку.</string>
     <string name="player_error_unplayable">Не удалось воспроизвести это видео.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Это видео имеет возрастные ограничения, для просмотра нужен аккаунт YouTube.</string>
+    <string name="player_error_age_restricted">Skipii воспроизводит видео анонимно даже после входа в аккаунт. Откройте это видео с возрастным ограничением в YouTube.</string>
+    <string name="player_error_login">Для просмотра нужно войти в аккаунт. Откройте видео в YouTube.</string>
+    <string name="player_error_response">Получен неожиданный ответ от YouTube. Повторите попытку.</string>
+    <string name="player_error_service">YouTube временно недоступен. Попробуйте позже.</string>
+    <string name="player_error_timeout">YouTube не ответил вовремя. Проверьте подключение и повторите попытку.</string>
     <string name="player_error_geo">Это видео недоступно в вашей стране.</string>
     <string name="player_error_bot_check">YouTube просит подтвердить, что вы не робот.</string>
     <string name="player_error_bot_check_hint">Обычно помогает включить и выключить режим полёта.</string>

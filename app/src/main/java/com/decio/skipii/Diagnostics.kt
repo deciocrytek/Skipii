@@ -397,7 +397,7 @@ object ProblemReport {
         player.stuckForMs.takeIf { it > 0 }?.let { appendLine("- Loading for ${it / 1000} s") }
         if (StreamRecovery.recovering != null) appendLine("- Recovering `${StreamRecovery.recovering}` (fresh links or a smaller format)")
         DecoderLimits.summary()?.let { appendLine("- Left out (decoder wouldn't start): $it") }
-        BotCheck.waiting?.let { appendLine("- Waiting out a bot check for `$it`") }
+        BotCheck.waiting.value.forEach { appendLine("- Waiting out a bot check for `$it`") }
         val d = player.details
         if (d != null) {
             appendLine("- Audio tracks: ${if (d.audioTracks.isEmpty()) "one" else d.audioTracks.joinToString { "${it.id}${if (it.isOriginal) " (original)" else if (it.autoDubbed) " (auto-dub)" else ""}" }}; playing ${d.audioTrackId ?: "default"}")

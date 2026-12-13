@@ -1,0 +1,11 @@
+<resources>
+    <string name="chapter_queue">Thêm chương vào hàng đợi</string>
+    <string name="chapter_add">Thêm %1$s vào hàng đợi</string>
+    <string name="chapter_loop">Lặp lại %1$s</string>
+    <string name="chapter_full">Tiếp tục phát toàn bộ video</string>
+    <string name="chapter_none">Video này không có chương.</string>
+    <string name="chapter_resume">Tiếp tục từ %1$s</string>
+    <string name="chapter_restart">Phát lại chương này</string>
+    <string name="chapter_rewind">Lùi 10 giây</string>
+    <string name="chapter_from_start">Phát từ đầu</string>
+</resources>

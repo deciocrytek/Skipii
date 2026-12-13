@@ -48,7 +48,11 @@
     <string name="player_error_refused">YouTube ha rifiutato lo stream. Riprova.</string>
     <string name="player_error_unplayable">Impossibile riprodurre questo video.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
-    <string name="player_error_age_restricted">Questo video ha limiti di età e richiede un account YouTube per essere guardato.</string>
+    <string name="player_error_age_restricted">Skipii riproduce i video in forma anonima anche dopo l’accesso. Apri questo video con limiti di età su YouTube.</string>
+    <string name="player_error_login">Per guardare questo video devi accedere. Aprilo su YouTube.</string>
+    <string name="player_error_response">Risposta inattesa da YouTube. Riprova.</string>
+    <string name="player_error_service">YouTube è temporaneamente non disponibile. Riprova più tardi.</string>
+    <string name="player_error_timeout">YouTube ha impiegato troppo tempo a rispondere. Controlla la connessione e riprova.</string>
     <string name="player_error_geo">Questo video non è disponibile nel tuo paese.</string>
     <string name="player_error_bot_check">YouTube chiede di confermare che non sei un bot.</string>
     <string name="player_error_bot_check_hint">Attivare e disattivare la modalità aereo di solito risolve.</string>

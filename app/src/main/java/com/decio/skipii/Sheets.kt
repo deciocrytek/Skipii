@@ -58,6 +58,11 @@ import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Delete
@@ -136,6 +141,7 @@ fun VideoOptionsSheet(
 ) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
+    var choosingChapter by remember(video.id) { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -152,43 +158,52 @@ fun VideoOptionsSheet(
         // A scheduled stream can't be queued (nothing to play yet) or downloaded; a live one can't be downloaded.
         // A video already in the queue (#49) can move up to next or leave it, never be queued a second time;
         // the one playing has nothing to queue.
-        val queuedAt = player.queue.indexOfFirst { it.id == video.id }
-        if (queuedAt >= 0) {
-            if (queuedAt > 0) OptionRow(Icons.Rounded.PlaylistPlay, stringResource(R.string.ui_play_next)) { player.moveToNext(queuedAt); onDismiss() }
-            OptionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.ui_remove_from_queue)) { player.removeQueued(queuedAt); onDismiss() }
-        } else if (!video.upcoming && player.current?.id != video.id) {
-            OptionRow(Icons.Rounded.PlaylistPlay, stringResource(R.string.ui_play_next)) { player.playNext(video); onDismiss() }
-            OptionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.ui_add_to_queue)) { player.addToQueue(video); onDismiss() }
+        if (choosingChapter) {
+            ChapterPicker(video, player, onDismiss)
+            return@ModalBottomSheet
         }
-        if (Account.signedIn) {
-            OptionRow(Icons.Rounded.WatchLater, stringResource(R.string.ui_save_to_watch_later)) { player.saveToWatchLater(video); onDismiss() }
-            OptionRow(Icons.Rounded.LibraryAdd, stringResource(R.string.ui_save_to_playlist)) { onDismiss(); player.openPlaylists(video) }
-        }
-        if (!video.live && !video.upcoming) OptionRow(Icons.Rounded.Download, stringResource(if (Downloads.isReady(video.id)) R.string.dl_action_done else R.string.dl_action)) {
-            onDismiss(); player.downloadTarget = video
-        }
-        remove?.let { (label, action) -> OptionRow(Icons.Rounded.Delete, label) { onDismiss(); action() } }
-        OptionRow(Icons.Rounded.Share, stringResource(R.string.ui_share)) {
-            shareLink(context, "https://youtu.be/${video.id}", video.title)
-            onDismiss()
-        }
-        // Your feed (0.6.0): the channel's videos leave Home and Subscriptions; Undo puts them back.
-        if (video.channelId() != null && FeedFilters.mutedChannels.none { it.id == video.channelId() }) {
-            OptionRow(Icons.Rounded.Block, stringResource(R.string.feed_mute_channel)) {
+        val queuedAt = player.queue.indexOfFirst { it.id == video.id && it.chapter == null }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (queuedAt >= 0) {
+                if (queuedAt > 0) OptionRow(Icons.Rounded.PlaylistPlay, stringResource(R.string.ui_play_next)) { player.moveToNext(queuedAt); onDismiss() }
+                OptionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.ui_remove_from_queue)) { player.removeQueued(queuedAt); onDismiss() }
+            } else if (!video.upcoming && player.current?.id != video.id) {
+                OptionRow(Icons.Rounded.PlaylistPlay, stringResource(R.string.ui_play_next)) { player.playNext(video); onDismiss() }
+                OptionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.ui_add_to_queue)) { player.addToQueue(video); onDismiss() }
+            }
+            if (!video.live && !video.upcoming) {
+                OptionRow(Icons.AutoMirrored.Rounded.List, stringResource(R.string.chapter_queue)) { choosingChapter = true }
+            }
+            if (Account.signedIn) {
+                OptionRow(Icons.Rounded.WatchLater, stringResource(R.string.ui_save_to_watch_later)) { player.saveToWatchLater(video); onDismiss() }
+                OptionRow(Icons.Rounded.LibraryAdd, stringResource(R.string.ui_save_to_playlist)) { onDismiss(); player.openPlaylists(video) }
+            }
+            if (!video.live && !video.upcoming) OptionRow(Icons.Rounded.Download, stringResource(if (Downloads.isReady(video.id)) R.string.dl_action_done else R.string.dl_action)) {
+                onDismiss(); player.downloadTarget = video
+            }
+            remove?.let { (label, action) -> OptionRow(Icons.Rounded.Delete, label) { onDismiss(); action() } }
+            OptionRow(Icons.Rounded.Share, stringResource(R.string.ui_share)) {
+                shareLink(context, "https://youtu.be/${video.id}", video.title)
                 onDismiss()
-                FeedFilters.muteChannelOf(video)?.let { ref ->
-                    val message = str(R.string.feed_muted, ref.name.ifBlank { video.channel })
-                    player.actionMessage = message
-                    player.actionUndo = message to { FeedFilters.unmute(ref) }
+            }
+            // Your feed (0.6.0): the channel's videos leave Home and Subscriptions; Undo puts them back.
+            if (video.channelId() != null && FeedFilters.mutedChannels.none { it.id == video.channelId() }) {
+                OptionRow(Icons.Rounded.Block, stringResource(R.string.feed_mute_channel)) {
+                    onDismiss()
+                    FeedFilters.muteChannelOf(video)?.let { ref ->
+                        val message = str(R.string.feed_muted, ref.name.ifBlank { video.channel })
+                        player.actionMessage = message
+                        player.actionUndo = message to { FeedFilters.unmute(ref) }
+                    }
                 }
             }
-        }
-        // Only cards from the account's own feeds carry these (#16).
-        video.feedback?.notInterested?.let {
-            OptionRow(Icons.Rounded.DoNotDisturbOn, stringResource(R.string.ui_not_interested)) { player.notInterested(video); onDismiss() }
-        }
-        video.feedback?.dontRecommend?.let {
-            OptionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.ui_dont_recommend_channel)) { player.dontRecommendChannel(video); onDismiss() }
+            // Only cards from the account's own feeds carry these (#16).
+            video.feedback?.notInterested?.let {
+                OptionRow(Icons.Rounded.DoNotDisturbOn, stringResource(R.string.ui_not_interested)) { player.notInterested(video); onDismiss() }
+            }
+            video.feedback?.dontRecommend?.let {
+                OptionRow(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.ui_dont_recommend_channel)) { player.dontRecommendChannel(video); onDismiss() }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -470,7 +485,7 @@ fun QueueCard(player: PlayerState, onOpen: () -> Unit) {
                     plural(R.plurals.ui_queue_count, count.toLong(), count),
                     color = c.onSecondaryContainer, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
                 )
-                Text(next.title, color = c.onSecondaryContainer, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(next.chapter?.let { listOf(it.title, formatDuration(it.durationMs)).joinDots() } ?: next.title, color = c.onSecondaryContainer, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
             // Its own tap: clearing doesn't open the sheet.
@@ -552,9 +567,12 @@ fun QueueSheet(player: PlayerState, onDismiss: () -> Unit) {
     val totalSec = remember(player.queue) { queueTotalDurationSec(player.queue) }
     val runtime = compactDurationFromMs(totalSec * 1000L)?.let { formatCompactDuration(it) }
     val summary = if (player.queue.isNotEmpty()) {
+        val chapters = player.queue.count { it.chapter != null }
+        val videos = player.queue.size - chapters
         listOfNotNull(
-            plural(R.plurals.ui_queue_videos_count, player.queue.size.toLong(), player.queue.size),
-            runtime,
+            if (videos > 0) plural(R.plurals.ui_queue_videos_count, videos.toLong(), videos) else null,
+            if (chapters > 0) "${stringResource(R.string.bar_chapters)} ($chapters)" else null,
+            if (chapters > 0) formatDuration(totalSec * 1000L) else runtime,
         ).joinDots()
     } else null
 
@@ -855,6 +873,96 @@ private fun SlideAway(slide: () -> Float, size: () -> Float = { 1f }, content: @
         layout(placeable.width, (placeable.height * size()).roundToInt()) {
             // Past the right edge entirely, padding and shadow included.
             placeable.placeRelativeWithLayer(0, 0) { translationX = slide() * (placeable.width + 24.dp.toPx()) }
+        }
+    }
+}
+
+/** Reuse the player's loaded chapters first. Only ask for the watch page on an explicit request. */
+@Composable
+private fun rememberCardChapters(video: VideoItem, player: PlayerState): List<Chapter>? {
+    val loaded = player.details?.takeIf { it.item.id == video.id }?.chapters.orEmpty()
+    var chapters by remember(video.id) { mutableStateOf<List<Chapter>?>(null) }
+    LaunchedEffect(video.id, loaded) {
+        if (loaded.isNotEmpty()) return@LaunchedEffect
+        chapters = try {
+            Downloads.details(video.id)?.chapters?.takeIf { it.isNotEmpty() } ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CommentFeed.parseChapters(InnerTube.postAny("next", org.json.JSONObject().put("videoId", video.id)))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+    return loaded.takeIf { it.isNotEmpty() } ?: chapters
+}
+
+@Composable
+private fun ChapterPicker(video: VideoItem, player: PlayerState, dismiss: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val chapters = rememberCardChapters(video, player)
+    val duration = if (player.current?.id == video.id && player.durationMs > 0) player.durationMs else video.durationSec * 1000
+    Text(stringResource(R.string.chapter_queue), fontFamily = RoundedHeavy, fontSize = 21.sp,
+        fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+    if (chapters == null) {
+        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    if (chapters.isEmpty()) {
+        Text(stringResource(R.string.chapter_none), modifier = Modifier.padding(20.dp), color = c.onSurfaceVariant)
+        OptionRow(Icons.Rounded.PlayArrow, stringResource(R.string.video_play)) { dismiss(); player.open(video) }
+        return
+    }
+    LazyColumn(Modifier.padding(horizontal = 14.dp).fillMaxHeight(0.55f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        itemsIndexed(chapters) { i, chapter ->
+            val title = chapter.title.ifBlank { str(R.string.bar_chapter_untitled, i + 1) }
+            val part = chapterRange(chapters, i, duration, title)
+            val queued = player.queue.any { it.id == video.id && it.chapter?.startMs == chapter.startMs }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(if (queued) c.primaryContainer else c.surfaceContainer)
+                    .pressable { dismiss(); player.open(video, startAtMs = chapter.startMs) }
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(formatDuration(chapter.startMs), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = c.onSurfaceVariant)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    if (part != null) Text(formatDuration(part.durationMs), color = c.onSurfaceVariant, fontSize = 12.sp)
+                }
+                if (part != null) Box(
+                    Modifier.size(46.dp).clip(CircleShape).background(if (queued) c.primary else c.surface)
+                        .pressable { player.toggleQueuedChapter(video, part); if (player.current?.id == video.id && player.loading) dismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (queued) Icons.Rounded.Check else Icons.Rounded.Add,
+                        if (queued) stringResource(R.string.ui_remove_from_queue) else stringResource(R.string.chapter_add, title),
+                        tint = if (queued) c.onPrimary else c.onSurface)
+                }
+            }
+        }
+    }
+    OptionRow(Icons.Rounded.PlaylistPlay, stringResource(R.string.ui_queue)) { dismiss(); player.sheet = PlayerSheet.Queue }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ResumeOptions(video: VideoItem, player: PlayerState, onDismiss: () -> Unit) {
+    val ms = remember(video.id) { ResumeStore.startPosition(video) }
+    fun start(at: Long) { onDismiss(); player.open(video, startAtMs = at) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        val chapter = rememberCardChapters(video, player)?.lastOrNull { it.startMs <= ms }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Thumbnail(video.thumbnail, Modifier.width(102.dp).aspectRatio(16f / 9f), radius = 16)
+                Text(video.title, Modifier.weight(1f).padding(start = 12.dp), maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            OptionRow(Icons.Rounded.PlayArrow, stringResource(R.string.chapter_resume, formatDuration(ms))) { start(ms) }
+            OptionRow(Icons.Rounded.Replay10, stringResource(R.string.chapter_rewind)) { start((ms - 10_000).coerceAtLeast(0)) }
+            if (chapter != null && chapter.startMs > 0) OptionRow(Icons.Rounded.SkipPrevious, stringResource(R.string.chapter_restart)) { start(chapter.startMs) }
+            OptionRow(Icons.Rounded.Replay, stringResource(R.string.chapter_from_start)) { start(0) }
         }
     }
 }
