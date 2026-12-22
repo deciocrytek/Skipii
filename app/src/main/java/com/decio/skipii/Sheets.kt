@@ -53,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.Close
@@ -935,7 +936,7 @@ private fun ChapterPicker(video: VideoItem, player: PlayerState, dismiss: () -> 
                         .pressable { player.toggleQueuedChapter(video, part); if (player.current?.id == video.id && player.loading) dismiss() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(if (queued) Icons.Rounded.Check else Icons.Rounded.Add,
+                    Icon(if (queued) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.PlaylistPlay,
                         if (queued) stringResource(R.string.ui_remove_from_queue) else stringResource(R.string.chapter_add, title),
                         tint = if (queued) c.onPrimary else c.onSurface)
                 }

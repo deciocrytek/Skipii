@@ -85,7 +85,7 @@ object ShortsBank {
     var next: String? = null
         private set
 
-    private val upstream by lazy { OkHttpDataSource.Factory(Net.client).setUserAgent(Net.USER_AGENT).setContentTypePredicate(::acceptsMediaType) }
+    private val upstream by lazy { OkHttpDataSource.Factory(Net.mediaClient).setUserAgent(Net.USER_AGENT).setContentTypePredicate(::acceptsMediaType) }
 
     /** Identifies whose feed the bank belongs to (person + signed-in status + brand channel). */
     internal fun currentOwner(): String = ownerKeyFor(People.activeId, Account.signedIn, Account.jar.pageId)

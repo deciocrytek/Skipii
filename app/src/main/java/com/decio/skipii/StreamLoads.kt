@@ -14,8 +14,14 @@ import java.net.SocketTimeoutException
  * releases it immediately. Only the current request can publish, even if an old HTTP call
  * finishes after invalidation. The lock never covers network I/O.
  */
-internal class StreamLoads<T : Any>(private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
-    private val entries = mutableMapOf<String, T>()
+internal class StreamLoads<T : Any>(
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val max: Int = 48,
+) {
+    /** The [max] used last: a video's links run to a megabyte of text, and a long session kept hundreds. */
+    private val entries = object : LinkedHashMap<String, T>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, T>) = size > max
+    }
     private val pending = mutableMapOf<String, CompletableDeferred<T>>()
 
     @Synchronized fun get(id: String) = entries[id]

@@ -77,6 +77,7 @@ class PlaybackService : MediaSessionService() {
         /** Counts [handOver]s: items asked for before the latest one are dropped ([SessionCallback.onAddMediaItems]). */
         @Volatile
         private var handOvers = 0
+        private const val BUTTON_NOTE_ID = 7_301
 
         /** See [handOverNow]; nothing to do when the service isn't running. Main thread. */
         fun handOver() { running?.handOverNow() }
@@ -100,7 +101,8 @@ class PlaybackService : MediaSessionService() {
         // No AvSync shift here: on Android 13+ the picture is a SurfaceView, which shows each frame at its own
         // time; below 13 it's the old TextureView, where AvSync can't measure anyway (no expected-present
         // time). AvSync's offset is the Shorts players' (TextureViews); it must not move this one.
-        val sources = YouTubeMediaSourceFactory(this)
+        val sources = YouTubeMediaSourceFactory(this, mainPlayer = true)
+        setMediaNotificationProvider(SafeNotifications(this))
         val player = ExoPlayer.Builder(this, SyncedRenderersFactory(this, shifted = false))
             .setMediaSourceFactory(sources)
             // Auto quality climbs after 2 s of buffer instead of the default 10 s, so a
@@ -125,7 +127,7 @@ class PlaybackService : MediaSessionService() {
                     )
                 },
             )
-            .setLoadControl(MemoryBudgetLoadControl(this))
+            .setLoadControl(MemoryBudgetLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -176,6 +178,37 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    /**
+     * A headset's or car's button starts the service "in the foreground" on Android 8–11, and Android then kills the
+     * app unless a notification is up within seconds. With nothing loaded, or a button that plays nothing, Media3
+     * never shows one ("did not then call Service.startForeground()", three crashes on one phone; bug digest
+     * 2026-12-21). So one goes up and straight down again; if the button does start playback, Media3 shows its own.
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (Build.VERSION.SDK_INT >= 26 && intent?.action == Intent.ACTION_MEDIA_BUTTON && session?.player?.isPlaying != true) {
+            runCatching {
+                val channel = androidx.media3.session.DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+                getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(
+                    android.app.NotificationChannel(
+                        channel,
+                        getString(androidx.media3.session.DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID),
+                        android.app.NotificationManager.IMPORTANCE_LOW,
+                    ),
+                )
+                val note = androidx.core.app.NotificationCompat.Builder(this, channel)
+                    .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
+                    .setSilent(true)
+                    .build()
+                androidx.core.app.ServiceCompat.startForeground(
+                    this, BUTTON_NOTE_ID, note,
+                    if (Build.VERSION.SDK_INT >= 29) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
+                )
+                androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
+            }.onFailure { AppLog.w("Skipii", "media button: couldn't satisfy the foreground start", it) }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
 
     /**
      * People are switching (People.switchTo), main thread: the video pauses where it is, its spot and last watch
@@ -257,17 +290,9 @@ class PlaybackService : MediaSessionService() {
             val asOf = handOvers
             return resolver.submit<MutableList<MediaItem>> {
             val resolved = mediaItems.map { item ->
-                // An opened video is already loaded (the player waited for it); this resolves
-                // restored and queued items, which nobody is waiting for yet. One that won't resolve
-                // now (a bot check, no network) is still queued with what the app knows about it: its
-                // streams load when it comes up. Failing here dropped the whole add, so "Added to queue"
-                // showed and the queue stayed empty.
-                val info = if (Downloads.isReady(item.mediaId)) null else StreamCache.get(item.mediaId) ?: try {
-                    BotCheck.withoutWaiting(item.mediaId) { StreamCache.getOrLoad(item.mediaId) }
-                } catch (e: Exception) {
-                    AppLog.w("Skipii", "queued ${item.mediaId} unresolved (${e.javaClass.simpleName}); loads when it plays")
-                    null
-                }
+                // An opened video is already loaded (the player waited for it). A queued or restored one gets
+                // its links when the player reaches it ([LinksLater]): nothing here asks YouTube.
+                val info = if (Downloads.isReady(item.mediaId)) null else StreamCache.get(item.mediaId)
                 item.buildUpon()
                     .setUri(YouTube.watchUrl(item.mediaId))
                     .setMediaMetadata(
@@ -289,6 +314,35 @@ class PlaybackService : MediaSessionService() {
             }
         }
     }
+}
+
+/**
+ * Media3's own notification, with one gap closed: a cover picture that finishes loading once the app is in the
+ * background puts the notification up again, which Android 12+ may forbid, and Media3 doesn't catch that one
+ * (ForegroundServiceStartNotAllowedException crashed the app; bug digest 2026-12-21, R53). The old one stays up.
+ */
+@OptIn(UnstableApi::class)
+internal class SafeNotifications(
+    context: Context,
+    private val inner: androidx.media3.session.MediaNotification.Provider =
+        androidx.media3.session.DefaultMediaNotificationProvider.Builder(context.applicationContext).build(),
+) : androidx.media3.session.MediaNotification.Provider {
+    override fun createNotification(
+        mediaSession: MediaSession,
+        mediaButtonPreferences: com.google.common.collect.ImmutableList<androidx.media3.session.CommandButton>,
+        actionFactory: androidx.media3.session.MediaNotification.ActionFactory,
+        onNotificationChangedCallback: androidx.media3.session.MediaNotification.Provider.Callback,
+    ) = inner.createNotification(mediaSession, mediaButtonPreferences, actionFactory) { changed ->
+        try {
+            onNotificationChangedCallback.onNotificationChanged(changed)
+        } catch (e: IllegalStateException) {
+            AppLog.w("Skipii", "notification not updated from the background (${e.javaClass.simpleName})")
+        }
+    }
+
+    override fun handleCustomCommand(session: MediaSession, action: String, extras: android.os.Bundle) = inner.handleCustomCommand(session, action, extras)
+
+    override fun getNotificationChannelInfo() = inner.notificationChannelInfo
 }
 
 /** [StreamRecoverer]'s progress, for the UI (same process, so plain Compose state). */
@@ -387,7 +441,8 @@ internal class StreamRecoverer(
         val window = player.windowUidAt(player.currentMediaItemIndex)
         cancel()
         StreamRecovery.recovering = id
-        if (!unresolved) StreamCache.invalidate(id)
+        // From now on this video plays from HLS, on a new visitor id ([DirectLinks]).
+        if (!unresolved) StreamCache.noteRefusedInPlay(id)
         AppLog.i("Skipii", if (unresolved) "no links yet for $id (queued unresolved); extracting" else "stream refused for $id; re-extracting and resuming at ${position / 1000}s")
         recovery = scope.launch {
             val result = runCatching { resolve(id) }
@@ -459,9 +514,6 @@ internal object MediaLoadPolicy : DefaultLoadErrorHandlingPolicy() {
         else super.getRetryDelayMsFor(loadErrorInfo)
 }
 
-// A queue placeholder must never send a watch page through the media parser.
-private class MissingLinks : java.io.FileNotFoundException("Unresolved queue item")
-
 /**
  * The phone's video decoder wouldn't start for a format it claims to support (a Redmi with Qualcomm's H.264
  * decoder: every 1080p 60 fps stream failed, 720p 60 played; problem report 2026-11-26). [DecoderLimits] leaves
@@ -475,6 +527,8 @@ private class DecoderStepDown(
     private val sources: MediaSource.Factory,
 ) : Player.Listener {
     private var stepping: String? = null
+    /** The video Shorts' players were let go for: once each. */
+    private var freedFor: String? = null
 
     override fun onPlayerError(error: PlaybackException) {
         // A rebuilt video that failed again: its spinner flag goes (StreamRecoverer, after this, sets its own if it takes over).
@@ -494,15 +548,22 @@ private class DecoderStepDown(
         if (Downloads.isReady(item.mediaId) || StreamCache.get(item.mediaId) == null) return
         val fps = format.frameRate.takeIf { it > 0 }?.let { kotlin.math.round(it).toInt() } ?: 30
         val side = if (format.width > 0 && format.height > 0) minOf(format.width, format.height) else format.height
-        if (!DecoderLimits.noteFailed(side, fps)) {
+        // Shorts' players may hold the phone's decoders: those go first, and the same quality is tried again.
+        val freed = freedFor != item.mediaId && DecoderSlots.release()
+        if (freed) {
+            freedFor = item.mediaId
+            AppLog.w("Skipii", "decoder wouldn't start for ${item.mediaId}; let go of Shorts' players, trying again")
+        } else if (!DecoderLimits.noteFailed(side, fps)) {
+            // Not even the smallest: no decoder was free, whatever the format. The next video starts afresh.
             AppLog.w("Skipii", "decoder wouldn't start ${format.height}p$fps for ${item.mediaId}; nothing smaller left to try")
+            DecoderLimits.forget()
             return
         }
         val position = player.currentPosition
         // A live stream: the edge, or the same moment of it (positions are the window's).
         val live = player.isCurrentMediaItemLive || StreamCache.isLive(item.mediaId)
         val aired = if (live && player.liveBehindMs() >= LiveBehindMs) player.liveAiredAtMs() else 0L
-        AppLog.w("Skipii", "decoder wouldn't start ${format.height}p$fps (${format.codecs}) for ${item.mediaId}; stepping down at ${position / 1000}s")
+        if (!freed) AppLog.w("Skipii", "decoder wouldn't start ${format.height}p$fps (${format.codecs}) for ${item.mediaId}; stepping down at ${position / 1000}s")
         stepping = item.mediaId
         StreamRecovery.failed = null
         StreamRecovery.recovering = item.mediaId
@@ -679,19 +740,17 @@ private class WatchTimeReporter(private val player: ExoPlayer) : Player.Listener
  * Keeps the last 3 minutes of the video in memory (rewinds and replays within them are
  * instant) and loads ahead as far as a memory budget allows, topping up continuously.
  *
- * The budget covers the back buffer too (the allocator counts both), so it is 60% of the
- * app's large heap (largeHeap is on): ~300 MB on a Pixel. At 1080p (~7 Mbps) that is 3 min
- * behind + ~2 min ahead; far more ahead at lower qualities, the whole video in audio only.
- * However full the budget, the player always loads [MIN_AHEAD_MS] ahead, so a full back
- * buffer can never starve playback.
+ * The budget covers the back buffer too (the allocator counts both), so it is 45% of the
+ * app's heap (largeHeap is on): ~230 MB on a Pixel (60% until 0.6.32, which left too little for the rest). At 1080p
+ * (~7 Mbps) that is 3 min behind + over a minute ahead; far more ahead at lower qualities, the whole video in audio
+ * only. However full the budget, the player always loads [MIN_AHEAD_MS] ahead, so a full back
+ * buffer can never starve playback; what's behind then gives way instead ([BackBufferTrim]).
  * Starting needs 1 s of media (2 s after a stall): at 1080p60 that halves what must download
  * before the first frame.
  */
 @OptIn(UnstableApi::class)
-private class MemoryBudgetLoadControl(
-    context: Context,
-    private val budgetBytes: Long = context.getSystemService(ActivityManager::class.java)
-        .largeMemoryClass * 1024L * 1024L * 60 / 100,
+internal class MemoryBudgetLoadControl(
+    private val budgetBytes: Long = BUDGET_BYTES,
     private val inner: DefaultLoadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(MIN_AHEAD_MS, Int.MAX_VALUE, 1_000, 2_000)
         .setBackBuffer(BACK_BUFFER_MS, /* retainBackBufferFromKeyframe = */ true)
@@ -708,7 +767,10 @@ private class MemoryBudgetLoadControl(
     ) = inner.onTracksSelected(parameters, trackGroups, trackSelections)
     override fun onStopped(playerId: PlayerId) = inner.onStopped(playerId)
     override fun onReleased(playerId: PlayerId) = inner.onReleased(playerId)
-    override fun getAllocator(playerId: PlayerId): Allocator = inner.getAllocator(playerId)
+    override fun getAllocator(playerId: PlayerId): Allocator = inner.getAllocator(playerId).also { allocator = it }
+    @Volatile private var allocator: Allocator? = null
+    /** Bytes the player holds now. */
+    internal val held: Int get() = allocator?.totalBytesAllocated ?: 0
     override fun getBackBufferDurationUs(playerId: PlayerId) = inner.getBackBufferDurationUs(playerId)
     override fun retainBackBufferFromKeyframe(playerId: PlayerId) =
         inner.retainBackBufferFromKeyframe(playerId)
@@ -722,6 +784,10 @@ private class MemoryBudgetLoadControl(
     ) = inner.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+        // A queued video (the playhead is still before it) waits until the one playing is nearly over: its links are in
+        // and it's ready to go, but loading it whole would send the player on to the next, and the next, looking up a
+        // whole audio playlist one after the other.
+        if (parameters.playbackPositionUs < 0 && parameters.bufferedDurationUs > NEXT_AHEAD_US * maxOf(1f, parameters.playbackSpeed)) return false
         // Media time drains faster at higher speeds; keep the same wall-clock cushion.
         val minAheadUs = (MIN_AHEAD_MS * 1_000L * maxOf(1f, parameters.playbackSpeed)).toLong()
         if (parameters.bufferedDurationUs < minAheadUs) return true
@@ -731,6 +797,8 @@ private class MemoryBudgetLoadControl(
     companion object {
         const val MIN_AHEAD_MS = 15_000
         const val BACK_BUFFER_MS = 3 * 60_000
+        const val NEXT_AHEAD_US = 60_000_000L
+        val BUDGET_BYTES = Runtime.getRuntime().maxMemory() * 45 / 100
     }
 }
 
@@ -752,6 +820,17 @@ private class SpeedKeeper(private val player: ExoPlayer) : Player.Listener {
         val speed = if (StreamCache.isLive(id)) 1f else PlaybackSpeed.forNewVideo(music)
         player.setPlaybackSpeed(speed)
         if (music) AppLog.i("Skipii", "speed for $id: ${speed}× (music)")
+        unknown = if (StreamCache.get(id) == null && !Downloads.isReady(id)) id else null
+    }
+
+    /** Started from the queue before its links were in ([LinksLater]): whether it's music is only known now. */
+    private var unknown: String? = null
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        val id = unknown?.takeIf { playbackState == Player.STATE_READY && it == videoId } ?: return
+        unknown = null
+        val music = StreamCache.get(id)?.let(YouTube::isMusic) == true
+        if (music || StreamCache.isLive(id)) player.setPlaybackSpeed(if (music) PlaybackSpeed.forNewVideo(true) else 1f)
     }
 }
 
@@ -822,10 +901,10 @@ private class SponsorSkipper(private val player: ExoPlayer) : Player.Listener {
  * whole stream in one go gets throttled to a crawl. The Shorts players (Shorts.kt) use it too.
  */
 @OptIn(UnstableApi::class)
-internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory {
+internal class YouTubeMediaSourceFactory(context: Context, private val mainPlayer: Boolean = false) : MediaSource.Factory {
     private val dataSourceFactory: DataSource.Factory = DefaultDataSource.Factory(
         context,
-        OkHttpDataSource.Factory(Net.client).setUserAgent(Net.USER_AGENT).setContentTypePredicate(::acceptsMediaType),
+        OkHttpDataSource.Factory(Net.mediaClient).setUserAgent(Net.USER_AGENT).setContentTypePredicate(::acceptsMediaType),
     )
     private val fallback = DefaultMediaSourceFactory(dataSourceFactory)
     private val unresolved = ProgressiveMediaSource.Factory(
@@ -841,6 +920,12 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
     override fun getSupportedTypes(): IntArray = fallback.supportedTypes
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        val source = if (Downloads.isReady(mediaItem.mediaId) || StreamCache.get(mediaItem.mediaId) != null) build(mediaItem)
+        else LinksLater(mediaItem, { StreamCache.resolve(it, wait = false) }, ::build)
+        return if (mainPlayer) TrimmedSource(source, MemoryBudgetLoadControl.BUDGET_BYTES, MemoryBudgetLoadControl.BACK_BUFFER_MS * 1_000L) else source
+    }
+
+    private fun build(mediaItem: MediaItem): MediaSource {
         // A downloaded video plays from the phone alone (Downloads.kt), with or without a connection.
         Downloads.mediaSource(mediaItem)?.let { return it }
         val info = StreamCache.get(mediaItem.mediaId) ?: return unresolved.createMediaSource(mediaItem)
@@ -848,6 +933,12 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
         val postLive = info.streamType == org.schabi.newpipe.extractor.stream.StreamType.POST_LIVE_STREAM
         val picked = StreamSelection.pick(info, mediaItem.mediaId)
         val trackNote = picked.audio?.audioTrackId?.let { " [$it]" }.orEmpty()
+        if (StreamCache.playsHls(mediaItem.mediaId)) {
+            AppLog.i("Skipii", "media source ${mediaItem.mediaId}: YouTube's HLS playlist (direct links refused), ${QualityPreference.height?.let { "${it}p" } ?: "Auto"}$trackNote")
+            return HlsMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy)
+                .setPlaylistParserFactory(FilteredHlsParsers { HlsChoice.keep(it, QualityPreference.height, picked.audio?.audioTrackId) })
+                .createMediaSource(mediaItem.buildUpon().setUri(info.hlsUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).build())
+        }
         // A live stream that just ended: its segments play from manifests made with the links (PostLiveManifests);
         // without them, YouTube's own manifest still plays, with a stall for fresh links every so often.
         if (postLive && info.dashMpdUrl.isNotBlank() &&
@@ -905,7 +996,7 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
         if (info.hlsUrl.isNotBlank()) {
             AppLog.i("Skipii", "media source ${mediaItem.mediaId}: live, YouTube's HLS playlist (${segmentSec}s segments, ${config.targetOffsetMs / 1000}s behind the edge, $quality)")
             return HlsMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy)
-                .setPlaylistParserFactory(LiveHlsParsers(height))
+                .setPlaylistParserFactory(FilteredHlsParsers { keepLive(it, height) })
                 .createMediaSource(
                     mediaItem.buildUpon().setUri(info.hlsUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).setLiveConfiguration(config).build(),
                 )
@@ -1083,14 +1174,11 @@ private class LiveGuard(private val player: ExoPlayer) : Player.Listener {
     }
 }
 
-/**
- * Reads a live HLS multivariant playlist keeping, of its variants, the picked quality (nearest below, else the
- * smallest) and nothing the decoder refused ([DecoderLimits]); [height] null = Auto. Every audio rendition stays;
- * the subtitle group goes (YouTube's live WebVTT segments came back empty, probed 2026-11-27). Media playlists are
- * read as they come.
- */
+/** Reads an HLS multivariant playlist through [keep] ([keepLive], [HlsChoice.keep]); media playlists as they come. */
 @OptIn(UnstableApi::class)
-private class LiveHlsParsers(private val height: Int?) : androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory {
+private class FilteredHlsParsers(
+    private val keep: (androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist) -> androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist,
+) : androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory {
     private val inner = androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory()
 
     override fun createPlaylistParser(): ParsingLoadable.Parser<androidx.media3.exoplayer.hls.playlist.HlsPlaylist> = filtered(inner.createPlaylistParser())
@@ -1105,8 +1193,15 @@ private class LiveHlsParsers(private val height: Int?) : androidx.media3.exoplay
             val playlist = parser.parse(uri, input)
             if (playlist is androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist) keep(playlist) else playlist
         }
+}
 
-    private fun keep(p: androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist): androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist {
+/**
+ * Of a live playlist's variants, the picked quality (nearest below, else the smallest) and nothing the decoder
+ * refused ([DecoderLimits]); [height] null = Auto. Every audio rendition stays; the subtitle group goes (YouTube's
+ * live WebVTT segments came back empty, probed 2026-11-27).
+ */
+@OptIn(UnstableApi::class)
+private fun keepLive(p: androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist, height: Int?): androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist {
         val variants = p.variants
         fun side(i: Int) = variants[i].format.let { f -> if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else f.height }
         val allowed = variants.indices.filter { side(it) <= 0 || DecoderLimits.allows(side(it), variants[it].format.frameRate.takeIf { r -> r > 0 }?.let { r -> kotlin.math.round(r).toInt() } ?: 30) }
@@ -1120,5 +1215,4 @@ private class LiveHlsParsers(private val height: Int?) : androidx.media3.exoplay
         kept.forEach { keys += StreamKey(androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist.GROUP_INDEX_VARIANT, it) }
         p.audios.indices.forEach { keys += StreamKey(androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist.GROUP_INDEX_AUDIO, it) }
         return p.copy(keys)
-    }
 }

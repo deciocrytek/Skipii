@@ -59,6 +59,7 @@
     <string name="player_error_timeout">تأخّر رد YouTube. تحقّق من اتصالك وحاول مرة أخرى.</string>
     <string name="player_error_geo">هذا الفيديو غير متاح في بلدك.</string>
     <string name="player_error_bot_check">يطلب YouTube تأكيد أنك لست روبوتًا.</string>
+    <string name="player_error_bot_check_signed_in">تسجيل الدخول لا يغيّر ذلك: يجلب Skipii الفيديوهات بدون حسابك.</string>
     <string name="player_error_bot_check_hint">تشغيل وضع الطيران ثم إيقافه يحل المشكلة عادةً.</string>
     <string name="player_error_bot_check_hint_wifi">التبديل إلى بيانات الجوّال أو إيقاف VPN يحل المشكلة عادةً.</string>
     <string name="player_error_private">هذا الفيديو خاص.</string>

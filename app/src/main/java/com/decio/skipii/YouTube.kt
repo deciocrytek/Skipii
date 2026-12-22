@@ -367,7 +367,10 @@ object YouTube {
     /** Turns extractor failures into a sentence a person can act on. */
     fun friendlyError(t: Throwable): String {
         val failure = playbackFailure(t)
-        return str(failure.message) + if (failure == PlaybackFailure.Bot) "\n" + str(botCheckHintRes()) else ""
+        if (failure != PlaybackFailure.Bot) return str(failure.message)
+        // Being signed in doesn't help here, and people wondered why (videos are fetched without the account).
+        val signedIn = if (Account.signedIn) " " + str(R.string.player_error_bot_check_signed_in) else ""
+        return str(failure.message) + signedIn + "\n" + str(botCheckHintRes())
     }
 }
 
@@ -382,7 +385,13 @@ object StreamCache {
     private const val REFUSED_MAX_AGE_MS = 10 * 60 * 1000L
     /** A live stream's watching count and its manifest's links (good for ~6 h) age faster than a video's. */
     private const val LIVE_MAX_AGE_MS = 30 * 60 * 1000L
-    private class Entry(val info: StreamInfo, val loadedAt: Long, val refused: Boolean = false) {
+    private class Entry(
+        val info: StreamInfo,
+        val loadedAt: Long,
+        val refused: Boolean = false,
+        /** The direct links stop after about a minute ([DirectLinks]). */
+        val cutOff: Boolean = false,
+    ) {
         val fresh get() = System.currentTimeMillis() - loadedAt <
             if (refused) REFUSED_MAX_AGE_MS else if (StreamSelection.isLive(info)) LIVE_MAX_AGE_MS else MAX_AGE_MS
     }
@@ -396,6 +405,45 @@ object StreamCache {
      * gets HTTP 403. Dropping it forces a fresh extraction on the next load.
      */
     fun invalidate(id: String) = entries.invalidate(id)
+
+    /** Videos whose direct links were refused while playing (when): their next links play from HLS. */
+    private val refusedInPlay = ConcurrentHashMap<String, Long>()
+
+    /**
+     * YouTube refused [id]'s links mid-video: they go, and so does the visitor id they were made for, which is what
+     * gets refused (the same id was refused for every video, so "Try again" failed at the same second).
+     */
+    fun noteRefusedInPlay(id: String) {
+        refusedInPlay[id] = System.currentTimeMillis()
+        PlayerFallback.clearVisitors()
+        invalidate(id)
+    }
+
+    /** [id] plays from the HLS playlist in its answer: its direct links are cut off, or were refused mid-video. */
+    fun playsHls(id: String): Boolean {
+        val e = entries.get(id) ?: return false
+        if (e.info.hlsUrl.isNullOrBlank() || StreamSelection.isLive(e.info)) return false
+        return e.cutOff || refusedInPlay[id]?.let { System.currentTimeMillis() - it < REFUSED_IN_PLAY_MS } == true
+    }
+    private const val REFUSED_IN_PLAY_MS = 60 * 60 * 1000L
+
+    /**
+     * [load] until [id]'s direct links can be read to their end, each time on a new visitor id: downloads and Shorts
+     * read files, not HLS. After [DIRECT_TRIES], [strict] fails; otherwise the last answer stands.
+     */
+    suspend fun <T> direct(id: String, strict: Boolean, load: suspend () -> T): T {
+        repeat(DIRECT_TRIES - 1) {
+            val answer = load()
+            if (entries.get(id)?.cutOff != true) return answer
+            AppLog.i("Skipii", "links for $id are cut off; asking again as a new visitor")
+            PlayerFallback.clearVisitors()
+            invalidate(id)
+        }
+        val last = load()
+        if (strict && entries.get(id)?.cutOff == true) throw PlayerHttpFailure(403)
+        return last
+    }
+    private const val DIRECT_TRIES = 4
 
     /** The phone switched networks: every cached URL is now bound to the old address. */
     fun invalidateAll() = entries.clear()
@@ -424,9 +472,9 @@ object StreamCache {
         }
 
     private suspend fun awaitLinks(id: String): StreamInfo =
-        entries.load(id, { it.fresh && !it.refused }) { Entry(extract(id), System.currentTimeMillis()) }.info
+        entries.load(id, { it.fresh && !it.refused }) { extract(id) }.info
 
-    private fun extract(id: String): StreamInfo = Net.trackExtraction {
+    private fun extract(id: String): Entry = Net.trackExtraction {
         val startedAt = SystemClock.elapsedRealtime()
         val info = try {
             StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id))
@@ -434,8 +482,11 @@ object StreamCache {
             // NewPipe can throw before returning the info, dropping the failed player request's cause.
             Net.extractionFailure()?.let { throw it }
             if (BotCheck.refusedSince(id, startedAt)) throw SignInConfirmNotBotException("Playback confirmation required")
+            // NewPipe keeps the reason for itself ("Could not get any stream").
+            AppLog.w("Skipii", "links for $id: ${generateSequence<Throwable>(e) { t -> t.cause?.takeIf { c -> c !== t } }.joinToString(" ← ") { t -> "${t.javaClass.simpleName}: ${t.message}" }}")
             throw e
         }
+        var cutOff = false
         info.also {
             val picked = StreamSelection.pick(it, id)
             // A live stream plays from YouTube's manifest, not from separate links.
@@ -450,6 +501,12 @@ object StreamCache {
             }
             if (it.streamType == StreamType.POST_LIVE_STREAM) PostLiveManifests.prepare(it, picked)
             Net.noteMediaHost((picked.video ?: picked.muxed)?.content)
+            cutOff = picked.usesSeparate && DirectLinks.cutOff(it, picked)
+            // This visitor id is refused for every video: the next one starts on a new one.
+            if (cutOff) {
+                PlayerFallback.clearVisitors()
+                AppLog.w("Skipii", "links for $id stop after a minute (HTTP 403 at the end); ${if (it.hlsUrl.isNullOrBlank()) "no HLS to play instead" else "HLS plays instead"}")
+            }
             AppLog.i(
                 "Skipii",
                 "links for $id in ${SystemClock.elapsedRealtime() - startedAt} ms${if (it.streamType == StreamType.POST_LIVE_STREAM) " (live stream that just ended)" else if (StreamSelection.isLive(it)) " (live now, ${if (it.hlsUrl.isNotBlank()) "HLS" else "DASH"})" else ""}: " +
@@ -458,6 +515,7 @@ object StreamCache {
                     "picked ${picked.video?.let { v -> "itag ${v.itag} ${v.height}p" } ?: "no video"} + ${picked.audio?.let { a -> "itag ${a.itag}${a.audioTrackId?.let { t -> " [$t]" }.orEmpty()}" } ?: "no audio"}",
             )
         }
+        Entry(info, System.currentTimeMillis(), cutOff = cutOff)
     }
 
     /** Background warm-up; one at a time so prefetches never crowd a real open. */
@@ -465,6 +523,8 @@ object StreamCache {
 
     fun prefetch(id: String) {
         if (get(id) != null || entries.loading(id)) return
+        // YouTube is asking whether this connection is a bot: only what someone is waiting for asks it anything.
+        if (BotCheck.refusedLately()) return
         prefetcher.execute { runCatching { getOrLoad(id) } }
     }
 }
@@ -503,7 +563,15 @@ object BotCheck {
     private val refusedAt = ConcurrentHashMap<String, Long>()
 
     /** A stream request for [id] was refused ([PlayerFallback] sees every one). */
-    fun noteRefused(id: String) { refusedAt[id] = SystemClock.elapsedRealtime() }
+    fun noteRefused(id: String) {
+        refusedAt[id] = SystemClock.elapsedRealtime()
+        lastRefusedAt = SystemClock.elapsedRealtime()
+    }
+
+    @Volatile private var lastRefusedAt = 0L
+
+    /** Refused within the last minute: read-aheads wait ([StreamCache.prefetch]), they only make it worse. */
+    fun refusedLately() = lastRefusedAt > 0 && SystemClock.elapsedRealtime() - lastRefusedAt < 60_000L
 
     fun refusedSince(id: String, since: Long) = (refusedAt[id] ?: Long.MIN_VALUE) >= since
 
@@ -721,6 +789,9 @@ object DecoderLimits {
     }
 
     internal fun resetForTest() = failed.clear()
+
+    /** Nothing would start, 144p included: it wasn't the format (another app or player held the decoders). */
+    fun forget() = failed.clear()
 
     /** For the problem report: what's being left out. */
     fun summary(): String? = failed.takeIf { it.isNotEmpty() }?.joinToString { "${it.height}p${it.fps}" }

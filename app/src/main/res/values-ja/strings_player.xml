@@ -53,6 +53,7 @@
     <string name="player_error_timeout">YouTube の応答がタイムアウトしました。接続を確認してもう一度お試しください。</string>
     <string name="player_error_geo">この動画はお住まいの国では利用できません。</string>
     <string name="player_error_bot_check">YouTube がロボットでないことの確認を求めています。</string>
+    <string name="player_error_bot_check_signed_in">ログインしていても変わりません。Skipii はアカウントを使わずに動画を取得します。</string>
     <string name="player_error_bot_check_hint">機内モードをオンにしてからオフに戻すと、たいてい解決します。</string>
     <string name="player_error_bot_check_hint_wifi">モバイルデータに切り替えるか、VPN をオフにすると、たいてい解決します。</string>
     <string name="player_error_private">この動画は非公開です。</string>

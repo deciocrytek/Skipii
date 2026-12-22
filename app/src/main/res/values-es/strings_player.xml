@@ -55,6 +55,7 @@
     <string name="player_error_timeout">YouTube tardó demasiado en responder. Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="player_error_geo">Este video no está disponible en tu país.</string>
     <string name="player_error_bot_check">YouTube pide confirmar que no eres un bot.</string>
+    <string name="player_error_bot_check_signed_in">Iniciar sesión no lo cambia: Skipii obtiene los videos sin tu cuenta.</string>
     <string name="player_error_bot_check_hint">Activar y desactivar el modo avión suele solucionarlo.</string>
     <string name="player_error_bot_check_hint_wifi">Cambiar a datos móviles o desactivar la VPN suele solucionarlo.</string>
     <string name="player_error_private">Este video es privado.</string>

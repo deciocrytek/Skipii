@@ -1409,6 +1409,30 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   value (never switches between provider and no provider), or a correction would restart the whole window and the player.
   Verified on skipii_n (debug; release playback): healthy rotations = 0 corrections, fullscreen in/out; a throwaway build with
   the old full-copy wrap (the stuck case) = corrected, fullscreen in/out, video playing on. NOT verified: the reporter's Lenovo.
+- 0.6.32 bug digest (2026-12-21, 65 reports; write-up with the measurements in `docs/bug-digest-2026-12-21-fixes.md`).
+  "YouTube refused the stream" at 0:59 (`DirectLinks`, PlayerSources.kt): YouTube cuts some anonymous VISITOR IDS off after
+  ~65 s of every direct link (HTTP 403 past that byte; all requests of an id or none; ~1 id in 5; clients 1.02 and 1.04 alike, so
+  an extractor upgrade doesn't fix it) while the HLS playlist in the same answer plays whole. `StreamCache.extract` asks for
+  the audio link's last 2 bytes (~0.1 s, videos > 60 s): 403 = `cutOff` → `StreamCache.playsHls` → `HlsMediaSource`, and the
+  visitor id is dropped. A 403 mid-video = `noteRefusedInPlay` (HLS for that video for an hour, new visitor id). Downloads, the
+  Shorts bank and Shorts need whole files: `StreamCache.direct` asks again as a new visitor, up to 4 times. `HlsChoice.keep`
+  filters the playlist like `StreamSelection` (one codec, ≤1080p on Auto, picked height, DecoderLimits) and keeps ONE audio
+  language: YouTube lists dubs alphabetically with no default, so unfiltered the player takes any. No PO tokens. Force it in
+  debug: `adb shell setprop debug.skipii.cutoff 1` + restart. Kids' videos: VISIONOS says UNPLAYABLE for every one →
+  `PlayerFallback.madeForKids` asks IOS_PRODUCER. Queue: `onAddMediaItems` asks YouTube NOTHING; `LinksLater` fetches a
+  queued video's links when the player reaches it (one ahead: `NEXT_AHEAD_US`, the next waits until 60 s before the end).
+  Never look links up on add again (52 queued = 76 s spinner + bot checks). Memory: the back buffer is a fixed 3 min of TIME
+  (ExoPlayer reads its length once, at construction), ~560 MB at 2160p on a 512 MB heap; `TrimmedSource` / `BackBufferTrim` cut
+  it once the player holds > 110% of the budget (now 45% of the heap); `StreamLoads` keeps 48 videos' links. Services:
+  `SafeNotifications` (late cover picture in the background), `onStartCommand` puts a notification up and down for a media
+  button on 8+ (repro: `adb shell am start-foreground-service -a android.intent.action.MEDIA_BUTTON -n
+  com.skipii/com.decio.skipii.PlaybackService`, crashed 0.6.31 on Android 16). Decoders: `DecoderSlots` frees Shorts' waiting
+  players before `DecoderStepDown` blames the format. `Net.mediaClient`: 5 s connect, 8 s read. On-device tests: install the
+  test APK and `am instrument` (connectedDebugAndroidTest uninstalls the app and its data). skipii_qa's active person is
+  `pmx22cyct`: its prefs are `p_pmx22cyct_*.xml`. The emulator's c2.goldfish.h264 decoder doesn't follow a
+  quality change inside an HLS (MPEG-TS) video: the picture is a 480p-sized corner of the 1080p one, no "now 1080p" line. Its bug, not
+  Skipii's: c2.android.avc.decoder on the same emulator switches properly. Judge HLS pictures with a pinned quality or on a phone. NOT verified: a phone (Android 11, a low-memory one, HLS changing quality, one short of
+  decoders), bells' HTTP 400 (needs an account; not changed), 2160p on screen.
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)
@@ -1465,6 +1489,7 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
 ## Map (`app/src/main/java/com/decio/skipii/`)
 - `YouTube.kt` — models, search/details via NewPipeExtractor, `StreamCache` (shared by UI
   and service), `StreamSelection` (≤1080p, H.264 first, original audio track).
+- `PlayerSources.kt` — `DirectLinks` (cut-off check), `HlsChoice`, `LinksLater` (queued videos' links), `TrimmedSource` (back buffer vs memory), `DecoderSlots`.
 - `PlaybackService.kt` — MediaSessionService + ExoPlayer; resolves video IDs in
   `onAddMediaItems`; `YouTubeMediaSourceFactory` merges video+audio, each wrapped in a
   generated DASH manifest (avoids YouTube throttling), progressive fallback.

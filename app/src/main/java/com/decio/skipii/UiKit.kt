@@ -37,8 +37,6 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -351,7 +349,6 @@ fun ChannelAvatar(url: String?, name: String, size: Int = 40) {
 val VideoCardInset = PaddingValues(horizontal = 6.dp, vertical = 7.dp)
 val VideoCardCorner = 28.dp
 internal val LocalResumeMenu = staticCompositionLocalOf<(VideoItem) -> Unit> { {} }
-internal val LocalOpenQueue = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * Full-width feed card: rounded thumbnail inside a 28 dp card, then avatar + title + meta.
@@ -362,10 +359,6 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
     val c = MaterialTheme.colorScheme
     val menu = LocalVideoMenu.current
     val shape = RoundedCornerShape(VideoCardCorner)
-    val queue = LocalQueueIndex.current[video.id]
-    val playing = LocalCurrentVideo.current == video.id
-    val add = LocalQueueAdd.current
-    val openQueue = LocalOpenQueue.current
     val resume = LocalResumeMenu.current
     val remaining = if (video.live || video.upcoming) null else ResumeStore.remainingMs(video.id)?.let(::compactDurationFromMs)
     // On a remote (TV) the focused card lifts: a lighter container and a shadow under its scale-up.
@@ -427,29 +420,6 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
                 )
                 Spacer(Modifier.height(4.dp))
                 CardMeta(video)
-            }
-            if (!tv && !video.upcoming && add != null) {
-                Spacer(Modifier.width(8.dp))
-                val filled = playing || queue != null
-                Box(
-                    Modifier.align(Alignment.CenterVertically).size(44.dp)
-                        .pressable(onLongClick = { menu(video) }) {
-                            when { playing -> onClick(); queue != null -> openQueue(); else -> add(video) }
-                        }.clip(if (filled) CircleShape else RoundedCornerShape(15.dp))
-                        .background(if (filled) c.primary else c.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val icon = when {
-                        playing -> Icons.Rounded.GraphicEq
-                        queue != null -> Icons.AutoMirrored.Rounded.PlaylistPlay
-                        else -> Icons.AutoMirrored.Rounded.PlaylistAdd
-                    }
-                    Icon(icon, stringResource(when {
-                        playing -> R.string.video_play
-                        queue != null -> R.string.ui_queue
-                        else -> R.string.ui_add_to_queue
-                    }), tint = if (filled) c.onPrimary else c.onPrimaryContainer, modifier = Modifier.size(23.dp))
-                }
             }
             // A scheduled stream: its reminder right on the card (live-streams.html screen 1).
             if (video.upcoming && !tv) {

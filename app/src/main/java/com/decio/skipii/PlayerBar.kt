@@ -59,7 +59,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1317,7 +1316,7 @@ private fun BarChaptersList(bar: PlayerBarState, player: PlayerState, gate: () -
                             if (looping) stringResource(R.string.chapter_full) else stringResource(R.string.chapter_loop, title)) {
                             ChapterPlayback.repeat(details.item.id, part)
                         }
-                        ChapterControl(queued, selected, live, if (queued) Icons.Rounded.Check else Icons.Rounded.Add,
+                        ChapterControl(queued, selected, live, if (queued) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.PlaylistPlay,
                             if (queued) stringResource(R.string.ui_remove_from_queue) else stringResource(R.string.chapter_add, title)) {
                             player.toggleQueuedChapter(details.item, part)
                         }

@@ -57,6 +57,7 @@
     <string name="player_error_timeout">YouTube не ответил вовремя. Проверьте подключение и повторите попытку.</string>
     <string name="player_error_geo">Это видео недоступно в вашей стране.</string>
     <string name="player_error_bot_check">YouTube просит подтвердить, что вы не робот.</string>
+    <string name="player_error_bot_check_signed_in">Вход в аккаунт на это не влияет: Skipii получает видео без вашего аккаунта.</string>
     <string name="player_error_bot_check_hint">Обычно помогает включить и выключить режим полёта.</string>
     <string name="player_error_bot_check_hint_wifi">Обычно помогает переключиться на мобильные данные или отключить VPN.</string>
     <string name="player_error_private">Это видео с ограниченным доступом.</string>

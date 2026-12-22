@@ -57,6 +57,7 @@
     <string name="player_error_timeout">YouTube nie odpowiedział na czas. Sprawdź połączenie i spróbuj ponownie.</string>
     <string name="player_error_geo">Ten film nie jest dostępny w Twoim kraju.</string>
     <string name="player_error_bot_check">YouTube prosi o potwierdzenie, że nie jesteś botem.</string>
+    <string name="player_error_bot_check_signed_in">Zalogowanie tego nie zmienia: Skipii pobiera filmy bez Twojego konta.</string>
     <string name="player_error_bot_check_hint">Zwykle pomaga włączenie i wyłączenie trybu samolotowego.</string>
     <string name="player_error_bot_check_hint_wifi">Zwykle pomaga przełączenie na dane mobilne lub wyłączenie VPN.</string>
     <string name="player_error_private">Ten film jest prywatny.</string>

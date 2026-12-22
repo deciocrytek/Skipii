@@ -55,6 +55,7 @@
     <string name="player_error_timeout">YouTube zamanında yanıt vermedi. Bağlantınızı kontrol edip tekrar deneyin.</string>
     <string name="player_error_geo">Bu video ülkenizde kullanılamıyor.</string>
     <string name="player_error_bot_check">YouTube, bot olmadığınızı doğrulamanızı istiyor.</string>
+    <string name="player_error_bot_check_signed_in">Oturum açmak bunu değiştirmez: Skipii videoları hesabın olmadan alır.</string>
     <string name="player_error_bot_check_hint">Uçak modunu açıp kapatmak genellikle sorunu çözer.</string>
     <string name="player_error_bot_check_hint_wifi">Mobil veriye geçmek veya VPN\'i kapatmak genellikle sorunu çözer.</string>
     <string name="player_error_private">Bu video gizli.</string>

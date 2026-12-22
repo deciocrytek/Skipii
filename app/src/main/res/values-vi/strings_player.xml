@@ -54,6 +54,7 @@
     <string name="player_error_timeout">YouTube phản hồi quá chậm. Hãy kiểm tra kết nối và thử lại.</string>
     <string name="player_error_geo">Video này không có ở quốc gia của bạn.</string>
     <string name="player_error_bot_check">YouTube đang yêu cầu xác nhận bạn không phải là bot.</string>
+    <string name="player_error_bot_check_signed_in">Đăng nhập không thay đổi điều này: Skipii tải video mà không dùng tài khoản của bạn.</string>
     <string name="player_error_bot_check_hint">Bật rồi tắt chế độ máy bay thường sẽ khắc phục được.</string>
     <string name="player_error_bot_check_hint_wifi">Chuyển sang dữ liệu di động hoặc tắt VPN thường sẽ khắc phục được.</string>
     <string name="player_error_private">Đây là video riêng tư.</string>

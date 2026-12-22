@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -67,15 +68,20 @@ object SearchHistory {
         val jar = Account.jar
         val now = android.os.SystemClock.elapsedRealtime()
         if (!force && jar === lastSyncedJar && now - lastSyncedAt < SYNC_INTERVAL_MS) return
-        val result = runCatching { InnerTube.searchSuggestions("", jar) }
-            .onFailure { AppLog.w("Skipii", "search history sync failed: ${it.message}") }
-            .getOrNull() ?: return
-        withContext(Dispatchers.Main) {
-            if (Account.jar !== jar || !Account.signedIn) return@withContext
-            lastSyncedAt = android.os.SystemClock.elapsedRealtime()
-            lastSyncedJar = jar
-            applyRemote(result.history, replace = true)
+        // On its own scope: leaving the page cancelled the request, so the history never synced for quick visits.
+        val result = syncScope.async {
+            runCatching { InnerTube.searchSuggestions("", jar) }
+                .onFailure { AppLog.w("Skipii", "search history sync failed: ${it.message}") }
+                .getOrNull()?.also { answer -> withContext(Dispatchers.Main) { takeSynced(answer, jar) } }
         }
+        result.await()
+    }
+
+    private fun takeSynced(result: InnerTube.SearchSuggestResult, jar: AccountJar) {
+        if (Account.jar !== jar || !Account.signedIn) return
+        lastSyncedAt = android.os.SystemClock.elapsedRealtime()
+        lastSyncedJar = jar
+        applyRemote(result.history, replace = true)
     }
 
     /** Records account search history entries seen during live autocomplete without dropping older synced entries. */

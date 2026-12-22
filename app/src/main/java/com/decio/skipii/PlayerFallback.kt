@@ -104,6 +104,7 @@ object PlayerFallback {
      */
     private fun substituteVisionOs(url: String, requestBody: ByteArray?, responseBody: String?): String? {
         val status = runCatching { JSONObject(responseBody.orEmpty()) }.getOrNull()?.optJSONObject("playabilityStatus")
+        if (status?.optString("status") == "UNPLAYABLE") return madeForKids(url, requestBody) ?: responseBody
         if (!isBotCheck(status)) return responseBody
         clearVisitors()
         val reqClient = requestBody?.let {
@@ -126,6 +127,39 @@ object PlayerFallback {
         BotCheck.noteRefused(videoId)
         return responseBody
     }
+
+    /**
+     * Videos made for kids: VISIONOS calls every one "not available" ("No playable stream was found", the same video
+     * every time; bug digest 2026-12-21), while YouTube's IOS_PRODUCER client is given them, as plain links (H.264 up
+     * to 1080p, AAC). Its answer stands in when it has streams; null = really unavailable.
+     */
+    private fun madeForKids(url: String, requestBody: ByteArray?): String? {
+        val body = requestBody?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
+        val videoId = body?.optString("videoId")?.ifEmpty { null } ?: url.toHttpUrlOrNull()?.queryParameter("id") ?: return null
+        val asked = body?.optJSONObject("context")?.optJSONObject("client")
+        val client = JSONObject()
+            .put("clientName", "IOS_PRODUCER").put("clientVersion", PRODUCER_VERSION)
+            .put("deviceMake", "Apple").put("deviceModel", "iPhone16,2")
+            .put("osName", "iPhone").put("osVersion", "18.3.2.22D82")
+            .put("hl", asked?.optString("hl")?.ifEmpty { null } ?: "en").put("gl", asked?.optString("gl")?.ifEmpty { null } ?: "US")
+        val request = okhttp3.Request.Builder()
+            .url("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&id=$videoId")
+            .post(
+                JSONObject().put("context", JSONObject().put("client", client)).put("videoId", videoId)
+                    .put("contentCheckOk", true).put("racyCheckOk", true)
+                    .toString().toRequestBody("application/json".toMediaType()),
+            )
+            .header("User-Agent", "com.google.ios.youtubeproducer/$PRODUCER_VERSION (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
+            .header("X-Goog-Api-Format-Version", "2")
+            .build()
+        val answer = runCatching { Net.executeExtractor(request) { r -> if (r.isSuccessful) JSONObject(r.body!!.string()) else null } }
+            .onFailure { AppLog.w("Skipii", "$videoId is unplayable for VISIONOS; IOS_PRODUCER request failed", it) }
+            .getOrNull()
+        val streams = answer?.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")?.length() ?: 0
+        AppLog.i("Skipii", "$videoId is unplayable for VISIONOS (made for kids?); IOS_PRODUCER offers $streams streams")
+        return if (streams > 0) answer.toString() else null
+    }
+    private const val PRODUCER_VERSION = "0.147.945"
 
     /**
      * [responseBody] is YouTube's answer to the reel request [requestBody]. Returns it as is

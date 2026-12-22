@@ -34,15 +34,26 @@ object Net {
     }
     private const val EXTRACTOR_CALL_TIMEOUT_S = 20L
 
+    /**
+     * The players' media requests. A server that accepts and says nothing gave up only after 15 s, per address tried:
+     * one 1 KB opening request sat there for 36 s (bug digest 2026-12-21, R01, R65). The player retries by itself.
+     */
+    val mediaClient: OkHttpClient by lazy {
+        client.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+    }
+
+    /** [DirectLinks]' question before a video starts: no answer in time counts as fine. */
+    val probeClient: OkHttpClient by lazy { mediaClient.newBuilder().callTimeout(3, TimeUnit.SECONDS).build() }
+
     /** Extractor requests under way, so a network switch can drop them ([networkChanged]). */
     internal val extractorCalls: MutableSet<okhttp3.Call> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Whether the phone's active default network is Wi-Fi (shapes the bot-check hint: airplane mode doesn't change a router's IP). */
     @Volatile var onWifi = false
 
-    /** Runs [request] on [extractorClient] while tracking it in [extractorCalls] so a network change cancels it immediately. */
-    internal inline fun <T> executeExtractor(request: okhttp3.Request, read: (okhttp3.Response) -> T): T {
-        val call = extractorClient.newCall(request)
+    /** Runs [request] on [client] while tracking it in [extractorCalls] so a network change cancels it immediately. */
+    internal inline fun <T> executeExtractor(request: okhttp3.Request, client: OkHttpClient = extractorClient, read: (okhttp3.Response) -> T): T {
+        val call = client.newCall(request)
         extractorCalls += call
         return try {
             call.execute().use(read)

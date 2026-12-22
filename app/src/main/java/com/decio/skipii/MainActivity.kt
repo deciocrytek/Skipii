@@ -757,7 +757,6 @@ fun SkipiiApp() {
             LocalQueueAdd provides if (tv) null else queueAdd,
             LocalQueueIndex provides queueIndex,
             LocalResumeMenu provides { resumeFor = it },
-            LocalOpenQueue provides { player.sheet = PlayerSheet.Queue },
             LocalCurrentVideo provides player.current?.id,
             LocalDownloadsOpener provides { showDownloads() },
             LocalChannelOpener provides { url -> showChannel(url) },

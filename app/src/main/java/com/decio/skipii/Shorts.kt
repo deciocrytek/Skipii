@@ -511,6 +511,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     private var spare = IntArray(0)
 
     init {
+        DecoderSlots.release = ::giveDecoders
         // Last time's bank first: these play at once, before any request.
         val banked = ShortsBank.entries()
         if (banked.isNotEmpty()) {
@@ -843,7 +844,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
      * is downloaded for a tab that isn't open.
      */
     private fun prewarm() {
-        if (active || !foreground) return
+        if (active || !foreground || decodersScarce) return
         val id = items.getOrNull(index)?.id ?: return
         if (!ShortsBank.has(id) || id in viewed) return
         val held = assigned[index]
@@ -1332,7 +1333,9 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
             var cancelled = false
             try {
                 val (tracks, d) = withContext(Dispatchers.IO) {
-                    val info = BotCheck.withoutWaiting(target.id, allowPartial = false) { StreamCache.getOrLoad(target.id) }
+                    val info = StreamCache.direct(target.id, strict = true) {
+                        BotCheck.withoutWaiting(target.id, allowPartial = false) { StreamCache.getOrLoad(target.id) }
+                    }
                     val t = ShortsBank.tracks(info, wantedHeight) ?: error("no playable streams")
                     val det = details[target.id]?.takeIf { target.id !in stubIds }
                         ?: YouTube.details(target.id, wait = false, allowPartial = false)
@@ -1388,7 +1391,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         detailJobs[id] = scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val d = YouTube.liveDetails(id, wait = false, shortWait = isCurrent, allowPartial = false)
+                    val d = StreamCache.direct(id, strict = false) { YouTube.liveDetails(id, wait = false, shortWait = isCurrent, allowPartial = false) }
                     val info = StreamCache.get(id)
                     val tracks = info?.let { ShortsBank.tracks(it, target) }
                     d to tracks
@@ -1475,7 +1478,8 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         // An expired or network-bound link (HTTP 403): fresh links once, as the main player does.
         if (error.shouldRefreshLinks() && player.retry()) {
             AppLog.i(TAG, "shorts: stream refused for $id; fetching fresh links")
-            StreamCache.invalidate(id)
+            // The visitor id is what gets refused ([DirectLinks]).
+            StreamCache.noteRefusedInPlay(id)
             preparedTracks.keys.removeAll { it.first == id }
             details.remove(id)
             return
@@ -1519,6 +1523,18 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         if (player.index != index) return
         val id = player.id ?: return
         watchReporter.onDiscontinuity(id, oldMs, newMs, player.exo.isPlaying)
+    }
+
+    /** The main player found no decoder free while Shorts held some: none is kept waiting for the rest of this run. */
+    private var decodersScarce = false
+
+    /** [DecoderSlots]: gives the main player the decoders held here. Nothing to give while the tab is open. */
+    private fun giveDecoders(): Boolean {
+        if (active || (pool.isEmpty() && retired.isEmpty())) return false
+        decodersScarce = true
+        maxAhead = 1
+        releasePlayers()
+        return true
     }
 
     private fun releasePlayers() {

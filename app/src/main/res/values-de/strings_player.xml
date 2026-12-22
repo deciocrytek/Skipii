@@ -54,6 +54,7 @@
     <string name="player_error_timeout">YouTube hat zu lange zum Antworten gebraucht. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="player_error_geo">Dieses Video ist in deinem Land nicht verfügbar.</string>
     <string name="player_error_bot_check">YouTube möchte bestätigt haben, dass du kein Bot bist.</string>
+    <string name="player_error_bot_check_signed_in">Die Anmeldung ändert daran nichts: Skipii lädt Videos ohne dein Konto.</string>
     <string name="player_error_bot_check_hint">Flugmodus kurz ein- und wieder ausschalten hilft meistens.</string>
     <string name="player_error_bot_check_hint_wifi">Auf mobile Daten wechseln oder ein VPN ausschalten hilft meistens.</string>
     <string name="player_error_private">Dieses Video ist privat.</string>

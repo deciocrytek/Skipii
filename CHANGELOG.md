@@ -10,6 +10,23 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.32
+
+### Fixed
+- **Videos stopping at about one minute** with "YouTube refused the stream". Skipii now notices before the video starts and plays it another way.
+- **Children's videos** that said "No playable stream was found" play again.
+- **A long queue** no longer keeps the first video loading for a minute or more after reopening Skipii.
+- **Crashes a few minutes into 1440p and 4K videos**, when the phone's memory filled up.
+- **A crash on older phones** after pressing play on a headset or in the car with nothing open, and one when the app was in the background.
+- **"This video couldn't be played"** after watching Shorts on phones with few video decoders.
+- **Search history** from your account syncs even when you leave the search page quickly.
+
+### Improved
+- **Slow video servers** are given up on sooner, so a stuck video tries again within seconds.
+- **YouTube's "not a bot" message** now says that signing in doesn't change it.
+- **Video cards** have more room for titles now that the queue button is gone. Swipe right or hold a video to queue it.
+- **Chapter lists** now show a playlist icon with a play arrow for adding a chapter to the queue.
+
 ## 0.6.30
 
 ### Fixed
