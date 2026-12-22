@@ -232,8 +232,20 @@ class ResumeSaver(private val player: Player) : Player.Listener {
         if (duration > 0 && duration != C.TIME_UNSET && player.currentPosition >= duration * WatchedStore.Share) WatchedStore.mark(id)
     }
 
+    /** The video already in the history for this viewing: a pause and play doesn't put a removed one back. */
+    private var countedId: String? = null
+
+    /** The current video is playing: into the history ([RecentVideos]), once per viewing. */
+    private fun countWatched() {
+        val item = player.currentMediaItem ?: return
+        if (item.mediaId == countedId) return
+        countedId = item.mediaId
+        RecentVideos.add(item)
+    }
+
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        mediaItem?.let(RecentVideos::add)
+        if (mediaItem?.mediaId != countedId) countedId = null
+        if (player.isPlaying) countWatched()
         Downloads.playingId = mediaItem?.mediaId
         // Automatic downloads already watched go now that the player has moved off them (Downloads.deleteWatched).
         Downloads.clearWatched(currentId = mediaItem?.mediaId)
@@ -241,6 +253,7 @@ class ResumeSaver(private val player: Player) : Player.Listener {
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         handler.removeCallbacks(tick)
+        if (isPlaying) countWatched()
         if (isPlaying) handler.postDelayed(tick, 5_000) else saveNow()
     }
 
@@ -295,49 +308,110 @@ object WatchedStore {
 }
 
 /**
- * The videos opened lately, newest first, with what a card needs (0.6.0): the home-screen widget's Continue
- * watching works signed out and offline from it (Library's comes from the account's history). Written by the
- * service as the player moves to a video.
+ * What this person watched in Skipii, newest first, kept on the phone (0.6.0 for the home-screen widget; since 0.6.33
+ * also Library's History while signed out, GitHub #115 — signed in, History is the YouTube account's own). A video
+ * joins it once it PLAYS, not when it's merely opened or restored. Written by the service ([ResumeSaver], so background
+ * audio and the queue count), read by the UI. Main thread.
  */
 object RecentVideos {
-    private const val MAX = 30
+    /** Read whole at start, so not endless. */
+    internal const val MAX = 300
     private var prefs: SharedPreferences? = null
+    private var app: Context? = null
     val items = mutableStateListOf<VideoItem>()
 
     fun init(context: Context) {
         val p = People.prefs(context, "recent").also { prefs = it }
+        app = context.applicationContext
         items.clear()
-        runCatching {
-            val arr = JSONArray(p.getString("items", null) ?: return)
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                items += VideoItem(
-                    id = o.getString("id"), title = o.optString("title"), channel = o.optString("channel"), channelUrl = null,
-                    thumbnail = o.optString("thumbnail").ifBlank { null }, avatar = null, durationSec = o.optLong("durationSec"),
-                    views = -1, uploaded = null,
-                )
-            }
-        }.onFailure { p.edit().remove("items").apply() }
+        val raw = p.getString("items", null) ?: return
+        runCatching { items += read(raw) }.onFailure {
+            AppLog.w("Skipii", "watched videos unreadable, starting over", it)
+            p.edit().remove("items").apply()
+        }
     }
 
+    /** [media] is playing: it goes to the top of the history. */
     fun add(media: MediaItem) {
         val id = media.mediaId.ifBlank { return }
         val m = media.mediaMetadata
-        val title = m.title?.toString().orEmpty()
-        if (title.isBlank()) return
+        // The channel's address and picture aren't in the player's item; the links lookup that just played it has them.
+        val info = StreamCache.get(id)
+        val before = items.firstOrNull { it.id == id }
+        val title = m.title?.toString()?.ifBlank { null } ?: info?.name?.ifBlank { null } ?: return
         val item = VideoItem(
-            id = id, title = title, channel = m.artist?.toString().orEmpty(), channelUrl = null,
-            thumbnail = m.artworkUri?.toString() ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg", avatar = null,
-            durationSec = (m.durationMs ?: 0L) / 1000L, views = -1, uploaded = null,
+            id = id, title = title,
+            channel = m.artist?.toString()?.ifBlank { null } ?: info?.uploaderName.orEmpty(),
+            channelUrl = info?.uploaderUrl?.ifBlank { null } ?: before?.channelUrl,
+            // A download's own picture goes when the download does: keep the web one ([Downloads.withLocalThumb] shows the file).
+            thumbnail = m.artworkUri?.toString()?.takeIf { it.startsWith("http") } ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+            avatar = info?.uploaderAvatars?.let { with(YouTube) { it.bestUrl(targetWidth = 96) } } ?: before?.avatar,
+            durationSec = ((m.durationMs ?: 0L) / 1000L).takeIf { it > 0 } ?: info?.duration?.coerceAtLeast(0L) ?: 0L,
+            views = -1, uploaded = null,
         )
         items.removeAll { it.id == id }
         items.add(0, item)
         while (items.size > MAX) items.removeAt(items.lastIndex)
+        save()
+    }
+
+    /** Takes [id] out of the history; where it was, or -1. */
+    fun remove(id: String): Int {
+        val at = items.indexOfFirst { it.id == id }
+        if (at >= 0) { items.removeAt(at); save() }
+        return at
+    }
+
+    /** Undo of [remove] (watched again meanwhile: it stays where that put it). */
+    fun putBack(at: Int, video: VideoItem) {
+        if (items.any { it.id == video.id }) return
+        items.add(at.coerceIn(0, items.size), video)
+        save()
+    }
+
+    /** Empties the history; what was in it, for [restore]. */
+    fun clear(): List<VideoItem> {
+        val gone = items.toList()
+        items.clear()
+        save()
+        return gone
+    }
+
+    /** Undo of [clear]: behind anything watched since. */
+    fun restore(gone: List<VideoItem>) {
+        val now = items.mapTo(HashSet()) { it.id }
+        items += gone.filter { it.id !in now }.take(MAX - items.size)
+        save()
+    }
+
+    private fun save() {
+        prefs?.edit()?.putString("items", write(items))?.apply()
+        app?.let(WidgetUpdater::update)
+    }
+
+    internal fun write(items: List<VideoItem>): String {
         val arr = JSONArray()
-        items.forEach { arr.put(JSONObject().put("id", it.id).put("title", it.title).put("channel", it.channel).put("thumbnail", it.thumbnail).put("durationSec", it.durationSec)) }
-        prefs?.edit()?.putString("items", arr.toString())?.apply()
+        items.forEach {
+            arr.put(
+                JSONObject().put("id", it.id).put("title", it.title).put("channel", it.channel).put("channelUrl", it.channelUrl)
+                    .put("thumbnail", it.thumbnail).put("avatar", it.avatar).put("durationSec", it.durationSec),
+            )
+        }
+        return arr.toString()
+    }
+
+    internal fun read(raw: String): List<VideoItem> {
+        val arr = JSONArray(raw)
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            VideoItem(
+                id = o.getString("id"), title = o.optString("title"), channel = o.optString("channel"),
+                channelUrl = o.optString("channelUrl").ifBlank { null }, thumbnail = o.optString("thumbnail").ifBlank { null },
+                avatar = o.optString("avatar").ifBlank { null }, durationSec = o.optLong("durationSec"), views = -1, uploaded = null,
+            )
+        }
     }
 
     /** Started but not finished, newest first: Continue watching. */
-    fun unfinished(): List<VideoItem> = items.filter { ResumeStore.progress(it.id) != null }
+    fun unfinished(): List<VideoItem> = items.filter { ResumeStore.progress(it.id) != null }.map(Downloads::withLocalThumb)
 }

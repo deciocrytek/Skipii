@@ -173,6 +173,7 @@ object CommentFeed {
         val author = entity.optJSONObject("author")
         val toolbar = entity.optJSONObject("toolbar")
         val state = entities[vm.optString("toolbarStateKey")]?.optJSONObject("engagementToolbarStateEntityPayload")
+        val surface = entities[vm.optString("commentSurfaceKey")]?.optJSONObject("commentSurfaceEntityPayload")
         val replyCount = toolbar?.optString("replyCount")?.let { InnerTube.parseViews(it) }?.takeIf { it > 0 }?.toInt() ?: 0
         return Comment(
             id = props.optString("commentId").ifBlank { vm.optString("commentId") }.ifBlank { return null },
@@ -187,7 +188,54 @@ object CommentFeed {
             replyCount = replyCount,
             repliesToken = repliesToken?.takeIf { replyCount > 0 },
             liked = state?.optString("likeState") == "TOOLBAR_LIKE_STATE_LIKED",
+            gif = parseGif(surface, entity),
         )
+    }
+
+    /**
+     * Reads a comment's GIF/animated-WebP attachment (`commentSurfaceEntityPayload.imageAttachmentViewModel`
+     * → `commentImageAttachmentViewModel`, GitHub #111). Both top-level comments and replies carry it on
+     * their surface entity; falls back to the comment entity if YouTube ever moves it there.
+     */
+    private fun parseGif(surface: JSONObject?, entity: JSONObject): CommentGif? {
+        val holder = surface?.optJSONObject("imageAttachmentViewModel")
+            ?: entity.optJSONObject("imageAttachmentViewModel")
+            ?: return null
+        val att = holder.optJSONObject("commentImageAttachmentViewModel") ?: holder
+        val sources = att.optJSONObject("image")?.optJSONArray("sources")
+        var bestSource: JSONObject? = null
+        var bestWidth = -1
+        if (sources != null) {
+            for (i in 0 until sources.length()) {
+                val src = sources.optJSONObject(i) ?: continue
+                val candidateUrl = src.optString("url").trim()
+                if (candidateUrl.isEmpty()) continue
+                val w = src.optInt("width", 0)
+                if (bestSource == null || w > bestWidth) {
+                    bestSource = src
+                    bestWidth = w
+                }
+            }
+        }
+        val url = bestSource?.optString("url")?.trim()?.ifBlank { null }
+            ?.let { if (it.startsWith("//")) "https:$it" else it }
+        if (url == null && att.optString("externalImageId").isBlank() && att.optString("unavailableText").isBlank()) {
+            return null
+        }
+        val width = att.optInt("width").takeIf { it > 0 } ?: bestSource?.optInt("width")?.takeIf { it > 0 } ?: 0
+        val height = att.optInt("height").takeIf { it > 0 } ?: bestSource?.optInt("height")?.takeIf { it > 0 } ?: 0
+        val rawRatio = att.optDouble("aspectRatio", 0.0).toFloat()
+        val aspectRatio = when {
+            rawRatio.isFinite() && rawRatio > 0f -> rawRatio
+            width > 0 && height > 0 -> width.toFloat() / height.toFloat()
+            else -> 4f / 3f
+        }
+        val label = att.optJSONObject("rendererContext")
+            ?.optJSONObject("accessibilityContext")
+            ?.optString("label")
+            ?.trim()
+            ?.ifBlank { null }
+        return CommentGif(url = url, width = width, height = height, aspectRatio = aspectRatio, label = label)
     }
 }
 

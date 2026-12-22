@@ -141,6 +141,17 @@ data class ChannelDetails(
     val videosTab: ListLinkHandler?,
 )
 
+/** An animated GIF/WebP attached to a comment (`commentSurfaceEntityPayload.imageAttachmentViewModel`, GitHub #111). */
+@Immutable
+data class CommentGif(
+    /** Animated image URL, or null when YouTube marks the attachment unavailable without a source. */
+    val url: String?,
+    val width: Int,
+    val height: Int,
+    val aspectRatio: Float,
+    val label: String? = null,
+)
+
 @Immutable
 data class Comment(
     val id: String,
@@ -161,6 +172,8 @@ data class Comment(
     val repliesToken: String?,
     /** Liked by the signed-in account (from YouTube's toolbar state). */
     val liked: Boolean = false,
+    /** Optional GIF/animated-WebP attachment (GitHub #111). */
+    val gif: CommentGif? = null,
 )
 
 /** One of YouTube's comment orders: [newest] = "Newest" (else "Top"); [token] reloads the comments in that order. */
@@ -331,7 +344,7 @@ object YouTube {
     }
 
     /** The image closest to [targetWidth]: sharp enough for a full-width card, no 4K downloads. */
-    private fun List<Image>.bestUrl(targetWidth: Int = 720): String? =
+    internal fun List<Image>.bestUrl(targetWidth: Int = 720): String? =
         filter { it.width > 0 }.minByOrNull { abs(it.width - targetWidth) }?.url ?: firstOrNull()?.url
 
     /**

@@ -125,4 +125,6 @@
     <string name="comments_sort_top">Hàng đầu</string>
     <string name="comments_sort_newest">Mới nhất</string>
     <string name="comments_sort_failed">Không thể đổi thứ tự</string>
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">GIF không khả dụng</string>
 </resources>

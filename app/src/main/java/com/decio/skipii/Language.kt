@@ -96,8 +96,15 @@ object AppLanguage {
     val locale: Locale
         get() = resources.configuration.locales[0] ?: Locale.getDefault()
 
-    /** The phone's own language, whatever was picked. */
-    val phoneLocale: Locale get() = Resources.getSystem().configuration.locales[0] ?: Locale.US
+    /**
+     * The phone's own language, whatever was picked. On Android 13+ the per-app language reaches the whole
+     * process, `Resources.getSystem()` included, so only LocaleManager still knows the phone's.
+     */
+    val phoneLocale: Locale
+        get() {
+            val phone = if (Build.VERSION.SDK_INT >= 33) app.getSystemService(LocaleManager::class.java)?.systemLocales?.get(0) else null
+            return phone ?: Resources.getSystem().configuration.locales[0] ?: Locale.US
+        }
 
     /** The tag for web pages a person reads (Google's sign-in page), never for anything Skipii parses. */
     val webTag: String get() = locale.toLanguageTag()

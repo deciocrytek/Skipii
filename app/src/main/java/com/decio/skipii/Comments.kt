@@ -70,12 +70,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -375,18 +381,29 @@ fun CommentsCard(state: CommentsState, onOpen: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         when {
             state.disabled -> Text(stringResource(R.string.comments_turned_off), color = c.onSurfaceVariant, fontSize = 13.5.sp)
-            first != null -> Row {
+            first != null -> Row(
+                verticalAlignment = if (first.text.isBlank()) Alignment.CenterVertically else Alignment.Top,
+            ) {
                 ChannelAvatar(first.avatar, first.author, size = 30)
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    text = first.text,
-                    color = c.onSurfaceVariant,
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (first.text.isNotBlank()) {
+                    Text(
+                        text = first.text,
+                        color = c.onSurfaceVariant,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    first.gif?.let { gif ->
+                        Spacer(Modifier.width(10.dp))
+                        CommentCardGif(gif)
+                    }
+                } else {
+                    first.gif?.let { gif -> CommentCardGif(gif) }
+                }
             }
             state.loading -> CircularProgressIndicator(color = c.primary, strokeWidth = 3.dp, modifier = Modifier.size(22.dp))
             state.error != null -> Text(state.error.orEmpty(), color = c.onSurfaceVariant, fontSize = 13.5.sp)
@@ -708,8 +725,8 @@ private fun CommentRow(comment: Comment, state: CommentsState, isReply: Boolean 
             val linked = remember(comment.text, state.videoId, onLink != null) {
                 if (onLink == null) Description(comment.text) else commentLinks(comment.text, state.videoId)
             }
-            // Double-tap the text to like (signed in, GitHub #54); never unlikes, as Shorts. A link's own tap
-            // consumes its lift, so a double tap on a link doesn't count.
+            // Double-tap the comment (text or GIF) to like (signed in, GitHub #54); never unlikes, as Shorts.
+            // A link's own tap consumes its lift, so a double tap on a link doesn't count.
             val canDoubleTap = Account.signedIn && !comment.id.startsWith("local-")
             val view = LocalView.current
             Box(
@@ -727,7 +744,15 @@ private fun CommentRow(comment: Comment, state: CommentsState, isReply: Boolean 
                         }
                     }
                 },
-            ) { LinkedText(linked, onLink) }
+            ) {
+                Column {
+                    if (comment.text.isNotBlank()) LinkedText(linked, onLink)
+                    comment.gif?.let { gif ->
+                        if (comment.text.isNotBlank()) Spacer(Modifier.height(8.dp))
+                        CommentGifView(gif, isReply = isReply)
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Like (signed in): pops like the video's like, and the count follows.
@@ -845,5 +870,117 @@ private fun CommentSortToggle(state: CommentsState) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Animated GIF / WebP attached to a comment (GitHub #111). Preserves YouTube's reported aspect ratio
+ * inside a bounded rounded box so the list doesn't jump while loading and tall portrait GIFs stay compact.
+ */
+@Composable
+private fun CommentGifView(
+    gif: CommentGif,
+    isReply: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val ratio = gif.aspectRatio.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.4f, 2.5f) ?: (4f / 3f)
+    val maxW = if (isReply) 200.dp else 240.dp
+    val maxH = if (isReply) 148.dp else 168.dp
+    val targetH = minOf(maxH, maxW / ratio)
+    val targetW = targetH * ratio
+    val shape = RoundedCornerShape(14.dp)
+    var failed by remember(gif.url) { mutableStateOf(false) }
+
+    if (gif.url == null || failed) {
+        Box(
+            modifier
+                .clip(shape)
+                .background(c.surfaceContainerHighest)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.comments_gif_unavailable),
+                color = c.onSurfaceVariant,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        return
+    }
+
+    val request = remember(gif.url) {
+        ImageRequest.Builder(context)
+            .data(gif.url)
+            .crossfade(false)
+            .build()
+    }
+    Box(
+        modifier
+            .widthIn(max = targetW)
+            .fillMaxWidth()
+            .aspectRatio(ratio)
+            .clip(shape)
+            .background(c.surfaceContainerHighest),
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = gif.label ?: stringResource(R.string.comments_gif),
+            contentScale = ContentScale.Fit,
+            onError = { failed = true },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** Compact GIF preview inside [CommentsCard] so a GIF-only or text+GIF top comment never looks blank. */
+@Composable
+private fun CommentCardGif(gif: CommentGif, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val ratio = gif.aspectRatio.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.6f, 1.8f) ?: (4f / 3f)
+    val height = 48.dp
+    val shape = RoundedCornerShape(10.dp)
+    var failed by remember(gif.url) { mutableStateOf(false) }
+
+    if (gif.url == null || failed) {
+        Box(
+            modifier
+                .clip(shape)
+                .background(c.surfaceContainerHighest)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.comments_gif),
+                color = c.onSurfaceVariant,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        return
+    }
+
+    val request = remember(gif.url) {
+        ImageRequest.Builder(context)
+            .data(gif.url)
+            .crossfade(false)
+            .build()
+    }
+    Box(
+        modifier
+            .size(width = height * ratio, height = height)
+            .clip(shape)
+            .background(c.surfaceContainerHighest),
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = gif.label ?: stringResource(R.string.comments_gif),
+            contentScale = ContentScale.Crop,
+            onError = { failed = true },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }

@@ -103,10 +103,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">Raccolta</string>
     <string name="ui_library_signed_out_title">La tua raccolta</string>
-    <string name="ui_library_signed_out_body">Accedi con Google per la cronologia, Guarda più tardi, i video piaciuti e le playlist.</string>
+    <string name="ui_library_signed_out_body">Accedi con Google per la cronologia di YouTube, Guarda più tardi, i video piaciuti e le playlist.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">Cronologia</string>
     <string name="ui_history_empty">Non hai ancora guardato niente.</string>
+    <string name="ui_history_cleared">Cronologia cancellata</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">Playlist</string>
     <string name="ui_playlist_empty_title">Ancora niente qui</string>

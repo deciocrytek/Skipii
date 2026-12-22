@@ -1,10 +1,18 @@
 package com.decio.skipii
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.text.TextUtils
 import android.util.Rational
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.core.app.MultiWindowModeChangedInfo
 import androidx.core.app.PictureInPictureModeChangedInfo
@@ -235,10 +243,44 @@ fun SystemBarsHidden(hidden: Boolean) {
     }
 }
 
+internal enum class PipActionKind { Previous, PlayPause, Next }
+
+/**
+ * Action order to hand `PictureInPictureParams.Builder.setActions`: AOSP's `pip_menu.xml` puts
+ * `actions_group` in a plain horizontal `LinearLayout` with no `layoutDirection="ltr"`, so on
+ * RTL devices (Arabic, Hebrew, Persian, Urdu) System UI's own `[prev, play/pause, next]` list
+ * lays out right-to-left as `▶| ▶ |◀`. Passing `[next, play/pause, prev]` restores `|◀ ▶ ▶|` (#117).
+ */
+internal fun pipActionOrder(systemRtl: Boolean): List<PipActionKind> =
+    if (systemRtl) listOf(PipActionKind.Next, PipActionKind.PlayPause, PipActionKind.Previous)
+    else listOf(PipActionKind.Previous, PipActionKind.PlayPause, PipActionKind.Next)
+
+/**
+ * Whether System UI lays out the PiP menu right-to-left: it follows the PHONE's language, never the one
+ * picked for Skipii (an English phone with Skipii in Arabic must keep the usual order).
+ */
+internal fun systemLayoutIsRtl(): Boolean =
+    TextUtils.getLayoutDirectionFromLocale(AppLanguage.phoneLocale) == View.LAYOUT_DIRECTION_RTL
+
+/** Receives taps on Skipii's PiP control buttons ([PipController]) and forwards them to [PlaybackService]. */
+class PipControlsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        PlaybackService.handlePipAction(intent.action)
+    }
+
+    companion object {
+        const val ACTION_PREV = "com.skipii.pip.PREV"
+        const val ACTION_PLAY_PAUSE = "com.skipii.pip.PLAY_PAUSE"
+        const val ACTION_NEXT = "com.skipii.pip.NEXT"
+    }
+}
+
 /**
  * Picture-in-picture (Derek, 2026-10-10): the button beside the quality pill shrinks the app
  * into a floating window that shows only the video; its play/pause come from the media
- * session. Expanding the window brings the player back; closing it pauses, as YouTube does.
+ * session (or explicit [RemoteAction]s on RTL devices to work around System UI's RTL layout of
+ * `actions_group`, GitHub #117). Expanding the window brings the player back; closing it pauses,
+ * as YouTube does.
  */
 @Stable
 class PipController(private val activity: ComponentActivity) {
@@ -250,38 +292,108 @@ class PipController(private val activity: ComponentActivity) {
     /** The video's bounds in the window, so the floating window grows out of it. */
     var videoBounds: Rect? = null
 
+    private var playing = false
+    private var canPrevious = false
+    private var canNext = false
+    private var autoEnter = false
+
     /** False when the system refused (PiP switched off for the app in Settings). */
     fun enter(videoAspect: Float): Boolean {
         if (!supported || Build.VERSION.SDK_INT < 26) return false
-        return activity.enterPictureInPictureMode(params(videoAspect).build())
+        val builder = params(videoAspect, systemLayoutIsRtl())
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(autoEnter)
+        return activity.enterPictureInPictureMode(builder.build())
     }
 
     @androidx.annotation.RequiresApi(26)
-    private fun params(videoAspect: Float): PictureInPictureParams.Builder {
+    private fun params(videoAspect: Float, systemRtl: Boolean): PictureInPictureParams.Builder {
         // Android accepts 1:2.39 to 2.39:1; anything outside it would throw.
         val ratio = videoAspect.coerceIn(0.42f, 2.38f)
         return PictureInPictureParams.Builder()
             .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
             .apply {
                 videoBounds?.let { b -> setSourceRectHint(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())) }
+                if (systemRtl) setActions(buildActions(systemRtl = true))
             }
+    }
+
+    @androidx.annotation.RequiresApi(26)
+    private fun buildActions(systemRtl: Boolean): List<RemoteAction> =
+        pipActionOrder(systemRtl).map { kind ->
+            when (kind) {
+                PipActionKind.Previous -> remoteAction(
+                    iconRes = R.drawable.ic_pip_previous,
+                    label = str(androidx.media3.session.R.string.media3_controls_seek_to_previous_description),
+                    action = PipControlsReceiver.ACTION_PREV,
+                    requestCode = 1,
+                    enabled = canPrevious,
+                )
+                PipActionKind.PlayPause -> remoteAction(
+                    iconRes = if (playing) R.drawable.ic_pip_pause else R.drawable.ic_pip_play,
+                    label = str(
+                        if (playing) androidx.media3.session.R.string.media3_controls_pause_description
+                        else androidx.media3.session.R.string.media3_controls_play_description,
+                    ),
+                    action = PipControlsReceiver.ACTION_PLAY_PAUSE,
+                    requestCode = 2,
+                    enabled = true,
+                )
+                PipActionKind.Next -> remoteAction(
+                    iconRes = R.drawable.ic_pip_next,
+                    label = str(androidx.media3.session.R.string.media3_controls_seek_to_next_description),
+                    action = PipControlsReceiver.ACTION_NEXT,
+                    requestCode = 3,
+                    enabled = canNext,
+                )
+            }
+        }
+
+    @androidx.annotation.RequiresApi(26)
+    private fun remoteAction(iconRes: Int, label: String, action: String, requestCode: Int, enabled: Boolean): RemoteAction {
+        val pending = PendingIntent.getBroadcast(
+            activity,
+            requestCode,
+            Intent(activity, PipControlsReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return RemoteAction(Icon.createWithResource(activity, iconRes), label, label, pending).apply {
+            isEnabled = enabled
+        }
     }
 
     /**
      * Picture-in-picture by itself (#42, [AutoPip]): while [wanted] (a video playing with its picture),
      * leaving the app turns it into the floating window. Android 12+ does it as part of the swipe home
-     * (auto-enter); older versions on the user-leave hint (Home / Recents pressed).
+     * (auto-enter); older versions on the user-leave hint (Home / Recents pressed). Also keeps the
+     * RTL-corrected PiP buttons (#117) in sync with playback state.
      */
     @Composable
-    fun AutoEnter(wanted: Boolean, videoAspect: Float) {
+    fun AutoEnter(
+        wanted: Boolean,
+        videoAspect: Float,
+        playing: Boolean = false,
+        canPrevious: Boolean = false,
+        canNext: Boolean = false,
+    ) {
         if (!supported) return
         val currentWanted by rememberUpdatedState(wanted)
         val currentAspect by rememberUpdatedState(videoAspect)
+        // Asked again only when the configuration changes (the phone's language with it): it's a call to the system.
+        val configuration = LocalConfiguration.current
+        val systemRtl = remember(configuration) { systemLayoutIsRtl() }
+        this.playing = playing
+        this.canPrevious = canPrevious
+        this.canNext = canNext
+        this.autoEnter = wanted
+        val actionsKey = if (systemRtl) Triple(playing, canPrevious, canNext) else null
         if (Build.VERSION.SDK_INT >= 31) {
-            LaunchedEffect(wanted, videoAspect) {
-                activity.setPictureInPictureParams(params(videoAspect).setAutoEnterEnabled(wanted).build())
+            LaunchedEffect(wanted, videoAspect, systemRtl, actionsKey) {
+                activity.setPictureInPictureParams(params(videoAspect, systemRtl).setAutoEnterEnabled(wanted).build())
             }
-        } else {
+        } else if (Build.VERSION.SDK_INT >= 26) {
+            LaunchedEffect(videoAspect, systemRtl, actionsKey, active) {
+                if (active) activity.setPictureInPictureParams(params(videoAspect, systemRtl).build())
+            }
             DisposableEffect(activity) {
                 val listener = Runnable { if (currentWanted && !active) enter(currentAspect) }
                 activity.addOnUserLeaveHintListener(listener)

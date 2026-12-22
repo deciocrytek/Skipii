@@ -126,4 +126,6 @@
     <string name="comments_sort_top">प्रमुख</string>
     <string name="comments_sort_newest">नवीनतम</string>
     <string name="comments_sort_failed">क्रम नहीं बदला जा सका</string>
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">GIF उपलब्ध नहीं है</string>
 </resources>

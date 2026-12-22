@@ -85,6 +85,26 @@ class PlaybackService : MediaSessionService() {
         /** Pauses the running engine directly on the main thread when the UI controller isn't connected yet. */
         fun pauseNow() { running?.session?.player?.pause() }
 
+        /** Handles a picture-in-picture control tap on the main thread ([PipControlsReceiver]). */
+        fun handlePipAction(action: String?) {
+            val p = running?.session?.player ?: return
+            when (action) {
+                PipControlsReceiver.ACTION_PREV -> if (p.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)) p.seekToPrevious()
+                PipControlsReceiver.ACTION_NEXT -> if (p.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT)) p.seekToNext()
+                PipControlsReceiver.ACTION_PLAY_PAUSE -> {
+                    val active = p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)
+                    if (active) p.pause() else {
+                        if (p.playbackState == Player.STATE_ENDED) {
+                            UpNextHold.setHold(false)
+                            p.seekTo(0)
+                        }
+                        if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                        p.play()
+                    }
+                }
+            }
+        }
+
         /**
          * Lets go of [surface] on the engine itself, at once (main thread). A SurfaceView's surface is gone
          * when surfaceDestroyed returns; the MediaController's clear reaches the engine only later, and a

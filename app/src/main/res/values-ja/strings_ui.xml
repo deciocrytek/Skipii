@@ -101,10 +101,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">ライブラリ</string>
     <string name="ui_library_signed_out_title">ライブラリ</string>
-    <string name="ui_library_signed_out_body">Google でログインすると、履歴、後で見る、高く評価した動画、再生リストが表示されます。</string>
+    <string name="ui_library_signed_out_body">Google でログインすると、YouTube の履歴、後で見る、高く評価した動画、再生リストが表示されます。</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">履歴</string>
     <string name="ui_history_empty">まだ何も視聴していません。</string>
+    <string name="ui_history_cleared">履歴を削除しました</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">再生リスト</string>
     <string name="ui_playlist_empty_title">まだ何もありません</string>

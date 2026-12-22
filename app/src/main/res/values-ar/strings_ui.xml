@@ -106,10 +106,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">المكتبة</string>
     <string name="ui_library_signed_out_title">مكتبتك</string>
-    <string name="ui_library_signed_out_body">سجّل الدخول عبر Google لعرض السجلّ والمشاهدة لاحقًا والفيديوهات التي أعجبتك وقوائم التشغيل.</string>
+    <string name="ui_library_signed_out_body">سجّل الدخول عبر Google لعرض سجلّ YouTube والمشاهدة لاحقًا والفيديوهات التي أعجبتك وقوائم التشغيل.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">السجلّ</string>
     <string name="ui_history_empty">لم تشاهد أي شيء بعد.</string>
+    <string name="ui_history_cleared">تم محو السجلّ</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">قوائم التشغيل</string>
     <string name="ui_playlist_empty_title">لا شيء هنا بعد</string>

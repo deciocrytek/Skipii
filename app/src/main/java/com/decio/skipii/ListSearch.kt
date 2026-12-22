@@ -34,6 +34,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -131,7 +136,14 @@ fun ListSearchField(query: String, onQuery: (String) -> Unit, placeholder: Strin
                 cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { done() },
-                modifier = Modifier.fillMaxWidth(),
+                // A physical keyboard's Enter: done on the key's RELEASE. Clearing the focus on the press moves it to the page's
+                // first button (Back), which the release then pressed: Enter left the page (2026-12-22).
+                modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+                    if (e.key == Key.Enter || e.key == Key.NumPadEnter) {
+                        if (e.type == KeyEventType.KeyUp) done()
+                        true
+                    } else false
+                },
             )
         }
         if (!empty) {

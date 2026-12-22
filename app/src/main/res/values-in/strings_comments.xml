@@ -124,4 +124,6 @@
     <string name="comments_sort_top">Teratas</string>
     <string name="comments_sort_newest">Terbaru</string>
     <string name="comments_sort_failed">Tidak dapat mengubah urutan</string>
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">GIF tidak tersedia</string>
 </resources>

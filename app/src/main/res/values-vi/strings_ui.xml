@@ -101,10 +101,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">Thư viện</string>
     <string name="ui_library_signed_out_title">Thư viện của bạn</string>
-    <string name="ui_library_signed_out_body">Đăng nhập bằng Google để xem nhật ký xem, Xem sau, video đã thích và danh sách phát.</string>
+    <string name="ui_library_signed_out_body">Đăng nhập bằng Google để xem nhật ký xem trên YouTube, Xem sau, video đã thích và danh sách phát.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">Nhật ký xem</string>
     <string name="ui_history_empty">Bạn chưa xem video nào.</string>
+    <string name="ui_history_cleared">Đã xóa nhật ký xem</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">Danh sách phát</string>
     <string name="ui_playlist_empty_title">Chưa có gì ở đây</string>

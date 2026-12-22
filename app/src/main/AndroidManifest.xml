@@ -145,6 +145,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".PipControlsReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".WatchLaterReceiver"
             android:exported="false" />
 

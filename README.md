@@ -42,6 +42,7 @@ run `scripts/publish-apk.sh`.
   and **landscape fullscreen** by rotating the phone or tapping the fullscreen button.
 - **Google sign-in (optional):** Home recommendations, subscriptions feed, history, Watch later,
   liked videos and playlists. Likes, subscribes, Save and watch history sync to your account.
+  Signed out, Library keeps a history of what you watch on your phone.
   The session is stored encrypted with an Android Keystore key. Note: Google can suspend
   accounts used with unofficial clients; a secondary account avoids risking your main one.
 - **Wallpaper colors** (Material You), Ledgii-style floating nav capsule, and no tap ripple.

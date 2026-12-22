@@ -10,6 +10,16 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.33
+
+### New
+- **GIFs in comments.** Animated GIF comments and replies now show and play inline, including in the top comment preview under the video. They move on Android 9 and newer (GitHub #111).
+- **History without signing in.** Videos you watch in Skipii now show in Library even when you're signed out, with Continue watching and a full History page. Search it, swipe a video left to remove it, or clear it all. It stays on your phone (thanks Rose7188, GitHub #115).
+
+### Fixed
+- **Searching with a physical keyboard.** Enter in the Watch later, Liked videos and History search no longer leaves the page.
+- **Picture-in-picture arrows in Arabic and other right-to-left languages.** Previous and next buttons now stay on the correct sides and point the right way instead of appearing flipped (GitHub #117).
+
 ## 0.6.32
 
 ### Fixed

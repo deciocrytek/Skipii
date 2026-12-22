@@ -59,6 +59,12 @@ class PlayerState(private val scope: CoroutineScope) {
 
     var isPlaying by mutableStateOf(false)
         private set
+    var playWhenReady by mutableStateOf(false)
+        private set
+    var canSkipPrevious by mutableStateOf(false)
+        private set
+    var canSkipNext by mutableStateOf(false)
+        private set
     var isBuffering by mutableStateOf(false)
         private set
     var positionMs by mutableLongStateOf(0L)
@@ -1263,6 +1269,9 @@ class PlayerState(private val scope: CoroutineScope) {
         val player = controller ?: return
         if (engineOnOther(player)) {
             isPlaying = false
+            playWhenReady = false
+            canSkipPrevious = false
+            canSkipNext = false
             isBuffering = false
             positionMs = 0L
             bufferedMs = 0L
@@ -1272,6 +1281,9 @@ class PlayerState(private val scope: CoroutineScope) {
             return
         }
         isPlaying = player.isPlaying
+        playWhenReady = player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE
+        canSkipPrevious = player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)
+        canSkipNext = player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT)
         // While the service refetches refused links the player sits idle; show the spinner.
         // (current?.id null with nothing recovering is null == null: "loading" with nothing open, which also held
         // the Shorts bank back for good — it waits while the main video loads.)

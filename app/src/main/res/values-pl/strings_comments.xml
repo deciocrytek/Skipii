@@ -128,4 +128,6 @@
     <string name="comments_sort_top">Popularne</string>
     <string name="comments_sort_newest">Najnowsze</string>
     <string name="comments_sort_failed">Nie udało się zmienić kolejności</string>
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">GIF niedostępny</string>
 </resources>

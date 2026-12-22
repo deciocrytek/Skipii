@@ -103,10 +103,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">Mediathek</string>
     <string name="ui_library_signed_out_title">Deine Mediathek</string>
-    <string name="ui_library_signed_out_body">Melde dich mit Google an für deinen Verlauf, „Später ansehen“, Videos mit „Mag ich“ und Playlists.</string>
+    <string name="ui_library_signed_out_body">Melde dich mit Google an für deinen YouTube-Verlauf, „Später ansehen“, Videos mit „Mag ich“ und Playlists.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">Verlauf</string>
     <string name="ui_history_empty">Noch nichts angesehen.</string>
+    <string name="ui_history_cleared">Verlauf gelöscht</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">Playlists</string>
     <string name="ui_playlist_empty_title">Hier ist noch nichts</string>

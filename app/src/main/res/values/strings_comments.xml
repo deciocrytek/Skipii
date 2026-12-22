@@ -126,4 +126,7 @@
     <string name="comments_sort_top">Top</string>
     <string name="comments_sort_newest">Newest</string>
     <string name="comments_sort_failed">Couldn\'t change the order</string>
+    <!-- GIF attachment in comments (0.6.33, GitHub #111). -->
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">GIF unavailable</string>
 </resources>

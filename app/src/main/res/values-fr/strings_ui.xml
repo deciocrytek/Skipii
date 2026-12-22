@@ -103,10 +103,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">Bibliothèque</string>
     <string name="ui_library_signed_out_title">Votre bibliothèque</string>
-    <string name="ui_library_signed_out_body">Connectez-vous avec Google pour retrouver votre historique, À regarder plus tard, vos vidéos J\'aime et vos playlists.</string>
+    <string name="ui_library_signed_out_body">Connectez-vous avec Google pour retrouver votre historique YouTube, À regarder plus tard, vos vidéos J\'aime et vos playlists.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">Historique</string>
     <string name="ui_history_empty">Aucune vidéo regardée pour l\'instant.</string>
+    <string name="ui_history_cleared">Historique effacé</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">Playlists</string>
     <string name="ui_playlist_empty_title">Rien pour l\'instant</string>

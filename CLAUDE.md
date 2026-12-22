@@ -1433,6 +1433,32 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   quality change inside an HLS (MPEG-TS) video: the picture is a 480p-sized corner of the 1080p one, no "now 1080p" line. Its bug, not
   Skipii's: c2.android.avc.decoder on the same emulator switches properly. Judge HLS pictures with a pinned quality or on a phone. NOT verified: a phone (Android 11, a low-memory one, HLS changing quality, one short of
   decoders), bells' HTTP 400 (needs an account; not changed), 2160p on screen.
+- 0.6.33 picture-in-picture on RTL phones (2026-12-22, GitHub #117, tt429): with no actions of ours, System UI fills the floating
+  window from the media session as [previous, play, next] in a plain LinearLayout, which an Arabic phone lays out right to left
+  (▶| ▶ |◀). Skipii can't set that layout's direction, so on an RTL PHONE only `PipController` hands over its own three actions in
+  reverse (`pipActionOrder`, → `PipControlsReceiver` → `PlaybackService.handlePipAction`); everyone else keeps the system's. What counts
+  is the phone's language, not the one picked for Skipii: `AppLanguage.phoneLocale` asks LocaleManager on Android 13+, where the
+  per-app language reaches `Resources.getSystem()` too.
+  Verified on skipii_qa (release): phone Arabic + Skipii English = previous left, next right, all three work; phone English + Skipii
+  Arabic = the usual order. To set the PHONE's language there (`adb root`): `settings put system system_locales ar-EG,en-US` +
+  `setprop persist.sys.locale ar-EG` + `stop; start`, then wait for the load to drop (it ANRs everything for ~10 min).
+- 0.6.33 GIFs in comments (2026-12-22, GitHub #111): a comment's GIF sits on its `commentSurfaceEntityPayload` (found through the
+  view model's `commentSurfaceKey`): `imageAttachmentViewModel.commentImageAttachmentViewModel` → `Comment.gif` (`CommentGif`; url null =
+  YouTube says it's unavailable). `CommentGifView` (rows and replies: the GIF's own shape within 240×168 / 200×148 dp, sized before it loads
+  so the list never jumps) and `CommentCardGif` (48 dp tall, the card under the video). The files are animated WEBP, not GIF: `coil-gif`'s
+  ImageDecoderDecoder plays them on Android 9+; its GifDecoder (7–8) reads only real GIFs, so there a still at best, else "GIF
+  unavailable". Fixture comments_gifs.json = a real anonymous capture of R3CSEeRQRcA, whose pinned comment is GIF-only.
+  Verified on skipii_qa with that video (debug; release: panel, moving): card, panel, replies, text + GIF, scrolling. NOT
+  verified: Android 7–8, the double-tap like on a GIF (needs an account), TV.
+- 0.6.33 history signed out (2026-12-22, GitHub #115; Derek: "agree with user"; 0.6.28 had fixed the account's history pings, but signed out
+  Library was only the sign-in pitch). `RecentVideos` (Resume.kt, per person, `MAX` 300, was the widget's 30) is the phone's history:
+  `ResumeSaver.countWatched` adds a video once it PLAYS (opened / restored alone doesn't), once per viewing (`countedId`: removed while playing,
+  a pause and play doesn't bring it back), with the channel's address + picture from `StreamCache`. Signed out, Library shows the same
+  Continue watching / History row over it and `PhoneHistoryScreen` (Screens.kt): search on the phone, swipe left / long-press "Remove
+  from History", Clear all, each with Undo. Signed in, History stays the account's own (not merged). A guest still sees none (their files
+  are wiped). Shorts aren't in it. `ListSearchField`: a physical Enter finishes on key RELEASE; clearing focus on the press put it on
+  Back, which the release pressed. Tested by `PhoneHistoryTest`; verified on skipii_qa (release + debug), YouTube playing.
+  NOT verified: signed in (no account there), TV.
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance
   card (`ThemeSettings`, persisted). Mode chips System / Light / Dark; AMOLED (2026-10-14) is a SWITCH under them since 0.5.111 (2026-11-06)

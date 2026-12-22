@@ -102,10 +102,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">Kitaplık</string>
     <string name="ui_library_signed_out_title">Kitaplığınız</string>
-    <string name="ui_library_signed_out_body">Geçmişiniz, Daha sonra izle listeniz, beğendiğiniz videolar ve oynatma listeleriniz için Google ile oturum açın.</string>
+    <string name="ui_library_signed_out_body">YouTube geçmişiniz, Daha sonra izle listeniz, beğendiğiniz videolar ve oynatma listeleriniz için Google ile oturum açın.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">Geçmiş</string>
     <string name="ui_history_empty">Henüz hiçbir şey izlenmedi.</string>
+    <string name="ui_history_cleared">Geçmiş temizlendi</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">Oynatma listeleri</string>
     <string name="ui_playlist_empty_title">Burada henüz bir şey yok</string>

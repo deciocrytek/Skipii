@@ -1,8 +1,11 @@
 package com.decio.skipii
 
 import android.app.Application
+import android.os.Build
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.memory.MemoryCache
 import org.schabi.newpipe.extractor.NewPipe
 
@@ -103,7 +106,13 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
     }
 
     // Thumbnails are in every list and the player; a short crossfade replaces pop-in.
+    // YouTube's comment "GIFs" are animated WebP: they move on Android 9+ (ImageDecoder). Below, GifDecoder reads only real
+    // GIFs, so a WebP goes to the ordinary decoder: a still picture at best, else the comment says "GIF unavailable".
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(ImageDecoderDecoder.Factory())
+            else add(GifDecoder.Factory())
+        }
         .crossfade(180)
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
         .build()

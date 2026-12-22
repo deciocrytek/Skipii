@@ -493,7 +493,13 @@ fun SkipiiApp() {
     // Closing the picture-in-picture window pauses (expanding it just comes back).
     pip.Bind(onClosed = { player.pause() })
     // Leaving the app mid-video floats it (Settings › Playback, off unless turned on; #42).
-    pip.AutoEnter(AutoPip.on && player.isPlaying && player.current != null && !AudioOnly.enabled && !player.audioOnlyDownload, player.videoAspect)
+    pip.AutoEnter(
+        wanted = AutoPip.on && player.isPlaying && player.current != null && !AudioOnly.enabled && !player.audioOnlyDownload,
+        videoAspect = player.videoAspect,
+        playing = player.isPlaying || player.playWhenReady,
+        canPrevious = player.canSkipPrevious,
+        canNext = player.canSkipNext,
+    )
     // The PiP window can be any shape: hold whatever was showing when it opened.
     val fullscreenBeforePip = remember { mutableStateOf(false) }
     // Tabletop (an open foldable stood half open, Tabletop.kt): the open player is the video on the top
@@ -835,7 +841,12 @@ fun SkipiiApp() {
             exit = if (reduced) fadeOut(snap()) else slideOutHorizontally(tween(300, easing = Motion.Emphasized)) { it } + fadeOut(tween(220)),
         ) {
             Box(Modifier.tvPage(toRail = true)) {
-                HistoryScreen(lib.history, contentPadding, onBack = { openHistory = false }, onOpen = player::open, onShow = lib::showHistory)
+                if (Account.signedIn) HistoryScreen(lib.history, contentPadding, onBack = { openHistory = false }, onOpen = player::open, onShow = lib::showHistory)
+                // Signed out: what was watched in Skipii on this phone (#115).
+                else PhoneHistoryScreen(
+                    contentPadding, onBack = { openHistory = false }, onOpen = player::open,
+                    onRemove = { removeFromHistory(it, player) }, onClear = { clearHistory(player) },
+                )
             }
         }
 
@@ -1143,6 +1154,8 @@ fun SkipiiApp() {
             val remove: Pair<String, () -> Unit>? = if (from != null && feed != null && openPlaylist?.id == from.id) {
                 val label = if (from.id == "WL") str(R.string.ui_remove_from_watch_later) else str(R.string.ui_remove_from_playlist, from.title)
                 label to { removeFromPlaylist(scope, feed, from, video, player) }
+            } else if (openHistory && !player.expanded && !Account.signedIn && RecentVideos.items.any { it.id == video.id }) {
+                str(R.string.ui_remove_from_playlist, str(R.string.ui_history)) to { removeFromHistory(video, player) }
             } else null
             VideoOptionsSheet(video, player, onDismiss = { optionsFor = null; optionsPlaylist = null }, remove = remove)
         }

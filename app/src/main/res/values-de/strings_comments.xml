@@ -125,4 +125,6 @@
     <string name="comments_sort_top">Top</string>
     <string name="comments_sort_newest">Neueste</string>
     <string name="comments_sort_failed">Reihenfolge konnte nicht geändert werden</string>
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">GIF nicht verfügbar</string>
 </resources>

@@ -104,10 +104,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">Библиотека</string>
     <string name="ui_library_signed_out_title">Ваша библиотека</string>
-    <string name="ui_library_signed_out_body">Войдите через Google, чтобы видеть историю, «Смотреть позже», понравившиеся видео и плейлисты.</string>
+    <string name="ui_library_signed_out_body">Войдите через Google, чтобы видеть историю YouTube, «Смотреть позже», понравившиеся видео и плейлисты.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">История</string>
     <string name="ui_history_empty">Вы ещё ничего не смотрели.</string>
+    <string name="ui_history_cleared">История очищена</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">Плейлисты</string>
     <string name="ui_playlist_empty_title">Здесь пока ничего нет</string>

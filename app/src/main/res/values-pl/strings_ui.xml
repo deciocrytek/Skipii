@@ -104,10 +104,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">Biblioteka</string>
     <string name="ui_library_signed_out_title">Twoja biblioteka</string>
-    <string name="ui_library_signed_out_body">Zaloguj się przez Google, aby mieć dostęp do historii, „Do obejrzenia później”, polubionych filmów i playlist.</string>
+    <string name="ui_library_signed_out_body">Zaloguj się przez Google, aby mieć dostęp do historii YouTube, „Do obejrzenia później”, polubionych filmów i playlist.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">Historia</string>
     <string name="ui_history_empty">Nic jeszcze nie obejrzano.</string>
+    <string name="ui_history_cleared">Historia wyczyszczona</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">Playlisty</string>
     <string name="ui_playlist_empty_title">Nic tu jeszcze nie ma</string>

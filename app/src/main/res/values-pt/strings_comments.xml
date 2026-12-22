@@ -126,4 +126,6 @@
     <string name="comments_sort_top">Principais</string>
     <string name="comments_sort_newest">Mais recentes</string>
     <string name="comments_sort_failed">Não foi possível mudar a ordem</string>
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">GIF indisponível</string>
 </resources>

@@ -130,4 +130,6 @@
     <string name="comments_sort_top">الأهم</string>
     <string name="comments_sort_newest">الأحدث</string>
     <string name="comments_sort_failed">تعذّر تغيير الترتيب</string>
+    <string name="comments_gif">GIF</string>
+    <string name="comments_gif_unavailable">صورة GIF غير متوفرة</string>
 </resources>

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -449,13 +450,55 @@ fun LibraryScreen(
         // Resolved here: the list's builder below isn't composable.
         val watchLater = stringResource(R.string.ui_watch_later)
         val likedVideos = stringResource(R.string.ui_liked_videos)
-        val history = lib.history.videos
+        val history = when {
+            signedIn -> lib.history.videos
+            // A guest's visit leaves nothing behind, and says so below.
+            People.isGuest -> emptyList()
+            else -> RecentVideos.items.map(Downloads::withLocalThumb)
+        }
         val unfinished = history.filter { ResumeStore.progress(it.id) != null }
         val showContinue = unfinished.isNotEmpty()
         LazyColumn(state = rememberScrollToTop(scrollToTop), contentPadding = contentPadding.withTop(top)) {
+            // The history row: the account's, or signed out what was watched on this phone (#115).
+            fun historySection() {
+                item(key = "historyTitle") {
+                    LibrarySectionHeader(
+                        title = stringResource(if (showContinue) R.string.ui_continue_watching else R.string.ui_history),
+                        actionLabel = if (history.isNotEmpty()) stringResource(if (showContinue) R.string.ui_history else R.string.ui_see_all) else null,
+                        onAction = onOpenHistory,
+                    )
+                }
+                item(key = "history") {
+                    when {
+                        showContinue -> LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(unfinished.take(15), key = { "cw-" + it.id }) { video ->
+                                ContinueWatchingCard(video) { onOpen(video) }
+                            }
+                        }
+                        history.isNotEmpty() -> LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(history.take(20), key = { "h-" + it.id }) { video -> HistoryCard(video) { onOpen(video) } }
+                        }
+                        lib.history.loading -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 4.dp, modifier = Modifier.size(28.dp))
+                        }
+                        else -> Text(
+                            lib.history.error ?: stringResource(R.string.ui_history_empty),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
+                }
+            }
             if (!signedIn) {
+                if (history.isNotEmpty()) historySection()
                 // Downloads work signed out too: on the phone, kept above the sign-in pitch.
-                item(key = "downloads") { DownloadsTile(onOpenDownloads, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
+                item(key = "downloads") { DownloadsTile(onOpenDownloads, Modifier.padding(start = 16.dp, end = 16.dp, top = if (history.isEmpty()) 8.dp else 18.dp)) }
                 item {
                     if (People.isGuest) GuestNotHere(stringResource(R.string.people_not_in_guest_library))
                     else EmptyState(
@@ -467,39 +510,7 @@ fun LibraryScreen(
                 }
                 return@LazyColumn
             }
-            item(key = "historyTitle") {
-                LibrarySectionHeader(
-                    title = stringResource(if (showContinue) R.string.ui_continue_watching else R.string.ui_history),
-                    actionLabel = if (history.isNotEmpty()) stringResource(if (showContinue) R.string.ui_history else R.string.ui_see_all) else null,
-                    onAction = onOpenHistory,
-                )
-            }
-            item(key = "history") {
-                when {
-                    showContinue -> LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(unfinished.take(15), key = { "cw-" + it.id }) { video ->
-                            ContinueWatchingCard(video) { onOpen(video) }
-                        }
-                    }
-                    history.isNotEmpty() -> LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(history.take(20), key = { "h-" + it.id }) { video -> HistoryCard(video) { onOpen(video) } }
-                    }
-                    lib.history.loading -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 4.dp, modifier = Modifier.size(28.dp))
-                    }
-                    else -> Text(
-                        lib.history.error ?: stringResource(R.string.ui_history_empty),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                }
-            }
+            historySection()
             item(key = "pinnedLists") {
                 // Watch later + Liked videos as the pre-0.5.118 tiles (Derek, 2026-11-20: back from the joined bar).
                 Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -725,18 +736,7 @@ fun HistoryScreen(
         CollapsingHeaderLayout(
             resetKey = feed.generation,
             header = {
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircleAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back), onBack)
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        stringResource(R.string.ui_history),
-                        fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, letterSpacing = (-0.8).sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                HistoryHeader(onBack)
             },
         ) { top ->
             if (feed.videos.isEmpty() && !feed.loading && feed.error == null && !feed.hasMore) {
@@ -765,6 +765,82 @@ fun HistoryScreen(
             }
         }
     }
+}
+
+@Composable
+private fun HistoryHeader(onBack: () -> Unit, action: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back), onBack)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            stringResource(R.string.ui_history),
+            fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, letterSpacing = (-0.8).sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        action()
+    }
+}
+
+/**
+ * History while signed out (GitHub #115): everything watched in Skipii on this phone ([RecentVideos]), newest first.
+ * Searched on the phone; swipe a card left or hold it to take it out, Clear all empties it, each with an Undo.
+ */
+@Composable
+fun PhoneHistoryScreen(contentPadding: PaddingValues, onBack: () -> Unit, onOpen: (VideoItem) -> Unit, onRemove: (VideoItem) -> Unit, onClear: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    var query by rememberSaveable { mutableStateOf("") }
+    val index = remember { ListSearchIndex() }
+    val all = RecentVideos.items
+    val words = remember(query) { queryWords(query) }
+    val shown = index.filter(all, words).map(Downloads::withLocalThumb)
+    val columns = gridColumns()
+    val list = rememberLazyListState()
+    LaunchedEffect(words) { list.scrollToItem(0) }
+    Box(Modifier.fillMaxSize().background(c.surface)) {
+        CollapsingHeaderLayout(
+            resetKey = words,
+            header = {
+                HistoryHeader(onBack) {
+                    if (all.isNotEmpty()) Text(
+                        stringResource(R.string.ui_clear_all), color = c.primary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                        modifier = Modifier.pressable(onClick = onClear).padding(horizontal = 10.dp, vertical = 10.dp),
+                    )
+                }
+            },
+        ) { top ->
+            if (all.isEmpty()) {
+                Box(Modifier.padding(top = top)) {
+                    EmptyState(Icons.Rounded.History, stringResource(R.string.ui_history), stringResource(R.string.ui_history_empty))
+                }
+            } else LazyColumn(state = list, contentPadding = contentPadding.withTop(top)) {
+                item(key = "search") { ListSearchField(query, { query = it }, stringResource(R.string.ui_search_history)) }
+                videoCards(shown, columns, onOpen, onSwipeAway = onRemove)
+                if (shown.isEmpty()) item(key = "search-empty") {
+                    ListSearchEmpty(stringResource(R.string.ui_search_history_no_matches, query.trim()))
+                }
+            }
+        }
+    }
+}
+
+/** Takes [video] out of the phone's history, with an Undo. */
+fun removeFromHistory(video: VideoItem, player: PlayerState) {
+    val at = RecentVideos.remove(video.id)
+    if (at < 0) return
+    val message = str(R.string.ui_removed_from, str(R.string.ui_history))
+    player.actionMessage = message
+    player.actionUndo = message to { RecentVideos.putBack(at, video) }
+}
+
+/** Empties the phone's history, with an Undo. */
+fun clearHistory(player: PlayerState) {
+    val gone = RecentVideos.clear().ifEmpty { return }
+    val message = str(R.string.ui_history_cleared)
+    player.actionMessage = message
+    player.actionUndo = message to { RecentVideos.restore(gone) }
 }
 
 /** A playlist's videos (Watch later, Liked, or the user's own). */

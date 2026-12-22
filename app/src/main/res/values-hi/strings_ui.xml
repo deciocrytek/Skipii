@@ -102,10 +102,11 @@
     <!-- Page title (large header). -->
     <string name="ui_library_title">लाइब्रेरी</string>
     <string name="ui_library_signed_out_title">आपकी लाइब्रेरी</string>
-    <string name="ui_library_signed_out_body">अपना इतिहास, बाद में देखें, पसंद किए गए वीडियो और प्लेलिस्ट देखने के लिए Google से साइन इन करें.</string>
+    <string name="ui_library_signed_out_body">अपना YouTube इतिहास, बाद में देखें, पसंद किए गए वीडियो और प्लेलिस्ट देखने के लिए Google से साइन इन करें.</string>
     <!-- Section title in Library: videos watched. -->
     <string name="ui_history">इतिहास</string>
     <string name="ui_history_empty">अभी तक कुछ नहीं देखा गया.</string>
+    <string name="ui_history_cleared">इतिहास साफ़ किया गया</string>
     <!-- Section title in Library. -->
     <string name="ui_playlists">प्लेलिस्ट</string>
     <string name="ui_playlist_empty_title">यहां अभी कुछ नहीं है</string>
