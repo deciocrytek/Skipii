@@ -103,7 +103,7 @@ fun DownloadSheet(video: VideoItem, player: PlayerState, onDismiss: () -> Unit) 
     var failed by remember(video.id) { mutableStateOf(false) }
     LaunchedEffect(video.id, entry == null) {
         if (entry != null) return@LaunchedEffect
-        runCatching { withContext(Dispatchers.IO) { BotCheck.withoutWaiting(video.id) { StreamCache.getOrLoad(video.id) } } }
+        runCatching { withContext(Dispatchers.IO) { StreamCache.getOrLoad(video.id) } }
             .onSuccess { info -> choices = Downloads.choices(info); failed = choices.isNullOrEmpty() }
             .onFailure { failed = true }
     }

@@ -457,7 +457,7 @@ object Downloads {
     /** Downloads [e] whole; throws when it can't (the worker marks it failed and moves on). Cancellable between pieces. */
     internal suspend fun download(e: Entry, report: (Entry) -> Unit) = withContext(Dispatchers.IO) {
         val c = cache ?: error("no media cache")
-        val info = StreamCache.direct(e.id, strict = true) { BotCheck.withoutWaiting(e.id) { StreamCache.getOrLoad(e.id) } }
+        val info = StreamCache.direct(e.id, strict = true) { StreamCache.getOrLoad(e.id) }
         val audioStream = pickAudio(info) ?: throw IOException("no audio stream")
         val videoStream = e.height?.let { pickVideo(info, it) ?: throw IOException("no video stream") }
         val seconds = info.duration.takeIf { it > 0 } ?: throw IOException("unknown length")
@@ -554,7 +554,7 @@ object Downloads {
     // ── Details kept with a download ──
 
     private suspend fun snapshotOf(id: String, info: StreamInfo): JSONObject {
-        val d = YouTube.details(id, wait = false)
+        val d = YouTube.details(id)
         val o = JSONObject()
             .put("title", d.item.title).put("channel", d.item.channel).put("channelUrl", d.item.channelUrl)
             .put("avatar", d.item.avatar).put("durationSec", d.item.durationSec).put("views", d.item.views).put("uploaded", d.item.uploaded)

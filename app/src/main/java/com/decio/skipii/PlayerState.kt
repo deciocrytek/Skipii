@@ -27,8 +27,6 @@ import androidx.media3.session.SessionToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -156,12 +154,8 @@ class PlayerState(private val scope: CoroutineScope) {
     init {
         scope.launch {
             snapshotFlow { Triple(current?.id, isBuffering || (loading && details == null), error == null) }
-                .combine(BotCheck.waiting) { (id, loading, ok), waiting -> Triple(id, loading && id !in waiting, ok) }
-                .distinctUntilChanged()
                 .collectLatest { (id, waiting, noError) ->
                     stuck = false
-                    // Waiting out a bot check has its own note under the spinner (and ends in its own panel): offering a
-                    // problem report meanwhile read as "it's hung" (two reports sent mid-wait, 2026-11-25).
                     if (id == null || !waiting || !noError) { waitingSince = 0L; return@collectLatest }
                     waitingSince = android.os.SystemClock.elapsedRealtime()
                     delay(StuckAfterMs)
@@ -394,7 +388,7 @@ class PlayerState(private val scope: CoroutineScope) {
                     else if (startPlayback) startPlayback(d.item.copy(chapter = item.chapter))
                 }
                 .onFailure {
-                    // Cancelled by the next open (a bot-check wait can last ~40 s): this
+                    // Cancelled by the next open: this
                     // video's outcome no longer matters, and the new load owns the state.
                     if (it is CancellationException) throw it
                     // A link to a stream that hasn't begun (opened from a description, a notification, another app).
@@ -948,16 +942,13 @@ class PlayerState(private val scope: CoroutineScope) {
 
     private fun fail(t: Throwable) {
         val reason = playbackFailure(t)
+        if (reason.needsConfirmation) current?.let { SavedSession.rememberConfirmation(it.id, reason) }
         failure = reason
         error = str(reason.message)
         retryOnNetwork = reason.reconnect
     }
 
-    /**
-     * The error on screen may go away with another connection: no connection, a stalled request, YouTube's bot check
-     * (whose advice is airplane mode on and off). The next network to come up ([Net.networkUps]) tries the video again
-     * by itself, so nobody has to find Try again after turning airplane mode off.
-     */
+    /** Only retry transport failures when connectivity returns. */
     private var retryOnNetwork = false
 
     init {
@@ -986,8 +977,7 @@ class PlayerState(private val scope: CoroutineScope) {
 
     /** Fresh links too: the cached ones may be exactly what YouTube refused. */
     fun retry(expand: Boolean = true) = current?.let { item ->
-        StreamCache.invalidate(item.id)
-        PlayerFallback.clearVisitors()
+        StreamCache.retryByUser(item.id)
         val resumeAt = controller?.takeIf { !isLive && it.currentMediaItem?.mediaId == item.id }
             ?.currentPosition?.takeIf { it > 0 } ?: startAt?.takeIf { it.first == item.id }?.second
         current = null
@@ -1000,7 +990,9 @@ class PlayerState(private val scope: CoroutineScope) {
      */
     fun openInYouTube(context: android.content.Context) {
         val item = current ?: return
-        val seconds = positionMs / 1000
+        val seconds = (startAt?.takeIf { it.first == item.id }?.second
+            ?: controller?.takeIf { it.currentMediaItem?.mediaId == item.id }?.currentPosition
+            ?: ResumeStore.startPosition(item)).coerceAtLeast(0L) / 1000
         val url = YouTube.watchUrl(item.id) + if (seconds > 0) "&t=${seconds}s" else ""
         if (!YouTubeLinks.openExternally(context, url)) {
             actionMessage = str(R.string.settings_no_app)
@@ -1013,8 +1005,9 @@ class PlayerState(private val scope: CoroutineScope) {
 
     fun togglePlay() {
         val player = controller ?: return
+        if (error != null) { retry(expand = false); return }
         // Play under a video that hasn't loaded would resume the previous one: try this one again if it failed.
-        if (engineOnOther(player)) { if (error != null) retry(expand = false); return }
+        if (engineOnOther(player)) return
         if (player.isPlaying) player.pause() else {
             val atEnd = player.playbackState == Player.STATE_ENDED ||
                 (upNextCancelledFor == current?.id && durationMs > 0L && positionMs >= durationMs - 600L)
@@ -1232,6 +1225,7 @@ class PlayerState(private val scope: CoroutineScope) {
         loadAccountState(item.id)
         loadJob = scope.launch {
             runCatching { YouTube.details(item.id) }.onSuccess { details = it; current = it.item; captions.useTracks(it.captions, it.item.id) }
+                .onFailure { if (current?.id == item.id && playbackFailure(it).needsConfirmation && player.playbackState == Player.STATE_IDLE) fail(it) }
             comments.load(item.id)
         }
     }
@@ -1332,7 +1326,7 @@ class PlayerState(private val scope: CoroutineScope) {
             // The service is on it: fresh links for a refused or expired stream URL (StreamRecoverer), or a step down
             // from a format the decoder wouldn't start (DecoderStepDown). Its outcome comes through StreamRecovery.
             if (current != null && StreamRecovery.recovering == current?.id) return
-            fail(e)
+            fail(StreamRecovery.failed?.takeIf { it.first == failedId }?.second ?: e)
         }
     }
 

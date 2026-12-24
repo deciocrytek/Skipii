@@ -26,10 +26,6 @@ internal class StreamLoads<T : Any>(
 
     @Synchronized fun get(id: String) = entries[id]
     @Synchronized fun loading(id: String) = id in pending
-    @Synchronized fun keepIfAbsent(id: String, entry: T) {
-        if (id !in pending && id !in entries) entries[id] = entry
-    }
-
     @Synchronized fun invalidate(id: String) {
         entries.remove(id)
         pending.remove(id)?.completeExceptionally(InterruptedIOException("Stream lookup invalidated"))

@@ -30,7 +30,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,10 +68,9 @@ import androidx.core.view.WindowInsetsControllerCompat
  *    whichever way it's turned (the two-pane player, Rail 3). Turning it isn't fullscreen there:
  *    as in split screen, the button / swipe up / Back toggle it, and it carries on across a turn
  *    and from the cover screen to the open one.
- *  - Leaving landscape fullscreen (swipe down, the button, Back) holds the player upright for
- *    [ExitRotationHoldMs] whatever the phone does: the phone is still sideways at that moment, and
- *    it used to turn straight back into fullscreen before it could be turned upright (Derek,
- *    2026-11-26). Going fullscreen again on purpose (button / swipe up) ends the hold.
+ *  - Manually entering or leaving landscape fullscreen holds the chosen orientation for
+ *    [RotationHoldMs] while the phone is being turned. Another swipe, the button or Back
+ *    can reverse the choice immediately.
  */
 @Stable
 class OrientationController(private val activity: ComponentActivity) {
@@ -94,11 +92,10 @@ class OrientationController(private val activity: ComponentActivity) {
     private var squareScreen by mutableStateOf(activity.onSquareScreen())
     /** Fullscreen in portrait, for a vertical video or a square screen; dropped once the window turns landscape. */
     private var portraitFullscreen by mutableStateOf(false)
-    /** Until this uptime the open player stays portrait (left landscape fullscreen just now). */
-    private var holdUntil = 0L
+    // The sensor can clear forced during the turn. Keep the manual choice until the timer ends.
+    private var held: Forced? = null
     private val holdHandler = Handler(Looper.getMainLooper())
-    private val holdEnded = Runnable { apply() }
-    private val holding get() = SystemClock.uptimeMillis() < holdUntil
+    private val holdEnded = Runnable { held = null; apply() }
 
     private val listener = object : OrientationEventListener(activity) {
         override fun onOrientationChanged(degrees: Int) {
@@ -132,7 +129,7 @@ class OrientationController(private val activity: ComponentActivity) {
         when {
             free -> paneFullscreen = true
             vertical || squareScreen -> portraitFullscreen = true
-            else -> forced = Forced.Landscape
+            else -> holdRotation(Forced.Landscape)
         }
         // Asked for at once: left to Bind's effect, the turn waited for the next frame to be composed
         // and drawn first (35–145 ms after letting go of a swipe, GitHub #94).
@@ -143,12 +140,7 @@ class OrientationController(private val activity: ComponentActivity) {
         when {
             free -> paneFullscreen = false
             portraitFullscreen -> portraitFullscreen = false
-            else -> {
-                forced = Forced.Portrait
-                holdUntil = SystemClock.uptimeMillis() + ExitRotationHoldMs
-                holdHandler.removeCallbacks(holdEnded)
-                holdHandler.postDelayed(holdEnded, ExitRotationHoldMs)
-            }
+            else -> holdRotation(Forced.Portrait)
         }
         // The system bars come back BEFORE the turn is asked for (GitHub #94). Android freezes the
         // screen while it turns and waits for the portrait frame; bars shown only once that frame was
@@ -160,23 +152,30 @@ class OrientationController(private val activity: ComponentActivity) {
 
     fun setPlayerOpen(open: Boolean) {
         playerOpen = open
-        if (!open) { forced = null; paneFullscreen = null; portraitFullscreen = false }
+        if (!open) { endHold(); forced = null; paneFullscreen = null; portraitFullscreen = false }
         apply()
     }
 
     fun apply() {
+        val orientation = held ?: forced
         activity.requestedOrientation = when {
             free -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             !playerOpen -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            holding -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            forced == Forced.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            forced == Forced.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            orientation == Forced.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            orientation == Forced.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             else -> ActivityInfo.SCREEN_ORIENTATION_USER
         }
     }
 
+    private fun holdRotation(orientation: Forced) {
+        forced = orientation
+        held = orientation
+        holdHandler.removeCallbacks(holdEnded)
+        holdHandler.postDelayed(holdEnded, RotationHoldMs)
+    }
+
     private fun endHold() {
-        holdUntil = 0L
+        held = null
         holdHandler.removeCallbacks(holdEnded)
     }
 
@@ -186,6 +185,7 @@ class OrientationController(private val activity: ComponentActivity) {
             if (listener.canDetectOrientation()) listener.enable()
             val windowListener = Consumer<MultiWindowModeChangedInfo> { info ->
                 multiWindow = info.isInMultiWindowMode
+                endHold()
                 forced = null
             }
             activity.addOnMultiWindowModeChangedListener(windowListener)
@@ -209,19 +209,20 @@ class OrientationController(private val activity: ComponentActivity) {
         // Fullscreen as it was just before the screen changed: the open screen carries it on.
         val wasFullscreen = remember { booleanArrayOf(false) }
         LaunchedEffect(screen) {
+            endHold()
             forced = null
             val large = activity.onLargeScreen()
             if (large && !largeScreen) paneFullscreen = if (wasFullscreen[0]) true else null
             largeScreen = large
             squareScreen = activity.onSquareScreen()
+            apply()
         }
         SideEffect { wasFullscreen[0] = showsFullscreen(playerOpen, landscape) }
         LaunchedEffect(playerOpen, forced, multiWindow, largeScreen) { setPlayerOpen(playerOpen) }
     }
 }
 
-/** How long leaving landscape fullscreen keeps the player upright, so the phone can be turned without it coming back. */
-const val ExitRotationHoldMs = 5_000L
+private const val RotationHoldMs = 5_000L
 
 @Composable
 fun rememberOrientationController(activity: ComponentActivity) = remember(activity) { OrientationController(activity) }

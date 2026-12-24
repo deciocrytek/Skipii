@@ -26,7 +26,7 @@ internal fun acceptsMediaType(type: String?): Boolean = when (type?.substringBef
 
 internal enum class PlaybackFailure(val message: Int, val reconnect: Boolean = false, val external: Boolean = false) {
     Age(R.string.player_error_age_restricted, external = true),
-    Bot(R.string.player_error_bot_check, reconnect = true, external = true),
+    Bot(R.string.player_error_bot_check, external = true),
     Login(R.string.player_error_login, external = true),
     SignedOut(R.string.ui_signed_out_error),
     Geo(R.string.player_error_geo),
@@ -36,6 +36,7 @@ internal enum class PlaybackFailure(val message: Int, val reconnect: Boolean = f
     RateLimited(R.string.player_error_rate_limited),
     Refused(R.string.player_error_refused, external = true),
     Service(R.string.player_error_service),
+    ConnectTimeout(R.string.player_error_connect_timeout, reconnect = true),
     Timeout(R.string.player_error_timeout, reconnect = true),
     Offline(R.string.player_error_offline, reconnect = true),
     InvalidResponse(R.string.player_error_response),
@@ -43,6 +44,12 @@ internal enum class PlaybackFailure(val message: Int, val reconnect: Boolean = f
     Unsupported(R.string.player_error_unplayable, external = true),
     Other(R.string.player_error_generic)
 }
+
+internal val PlaybackFailure.needsConfirmation get() = this == PlaybackFailure.Bot || this == PlaybackFailure.Login
+
+internal fun PlaybackFailure.confirmationError(): Exception =
+    if (this == PlaybackFailure.Bot) SignInConfirmNotBotException("Playback confirmation required")
+    else ContentNotAvailableException("LOGIN_REQUIRED")
 
 internal fun httpFailure(status: Int) = when (status) {
     401 -> PlaybackFailure.Login
@@ -57,7 +64,7 @@ internal fun Throwable.httpStatus() = generateSequence(this) { it.cause?.takeUnl
     .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
 
 internal fun PlaybackException.shouldRefreshLinks() =
-    errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && httpStatus() in listOf(403, 410)
+    httpStatus() in listOf(403, 410)
 
 internal fun playbackFailure(error: Throwable): PlaybackFailure {
     val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.toList()
@@ -73,22 +80,23 @@ internal fun playbackFailure(error: Throwable): PlaybackFailure {
         is YouTubeRefusedException -> return if (t.code == 401 || t.code == 403) PlaybackFailure.SignedOut else httpFailure(t.code)
         is PlayerHttpFailure -> return httpFailure(t.status)
         is InvalidPlayerResponse -> return PlaybackFailure.InvalidResponse
-        is SocketTimeoutException -> return PlaybackFailure.Timeout
+        is SocketTimeoutException -> return if (t.message.orEmpty().contains("connect", ignoreCase = true))
+            PlaybackFailure.ConnectTimeout else PlaybackFailure.Timeout
         is NoPlayableStream -> return if (t.formatsOffered) PlaybackFailure.Unsupported else PlaybackFailure.NoStream
     }
+    if (causes.any { it is ContentNotAvailableException && "LOGIN_REQUIRED" in it.message.orEmpty() }) return PlaybackFailure.Login
     error.httpStatus()?.let { return httpFailure(it) }
     if (error is PlaybackException) return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> PlaybackFailure.Timeout
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> PlaybackFailure.Offline
         PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE -> PlaybackFailure.InvalidResponse
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> PlaybackFailure.Refused
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> PlaybackFailure.Service
         else -> PlaybackFailure.Unsupported
     }
     val denial = causes.filterIsInstance<ContentNotAvailableException>().firstOrNull()
     return when {
         denial != null -> when {
             denial.message.orEmpty().contains("member", ignoreCase = true) -> PlaybackFailure.Members
-            denial.message.orEmpty().contains("LOGIN_REQUIRED") -> PlaybackFailure.Login
             else -> PlaybackFailure.Unavailable
         }
         causes.any { it is IOException } -> PlaybackFailure.Offline

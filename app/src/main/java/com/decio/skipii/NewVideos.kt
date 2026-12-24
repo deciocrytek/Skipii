@@ -25,8 +25,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okio.ByteString.Companion.encodeUtf8
@@ -125,11 +123,10 @@ object NewVideos {
         // Still on when a video is announced: the active person's live copy, else what's saved for them.
         val stillOn = { id: String -> if (isActive()) Bells.isOn(id) else Bells.readSaved(prefs).containsKey(id) }
         val label = person.takeIf { People.shared }
-        val gate = Semaphore(4)
         val results = coroutineScope {
             channels.map { ch ->
                 async(Dispatchers.IO) {
-                    gate.withPermit {
+                    PlaybackPriority.feed {
                         ch to runCatching { checkChannel(context, prefs, ch, stillOn, label) }
                             .onFailure { AppLog.w(TAG, "new videos: ${ch.id} feed failed (${it.message})") }
                             .getOrNull()
@@ -141,7 +138,7 @@ object NewVideos {
         val failed = results.filter { it.second == null }.map { it.first }
         // The Subscriptions feed needs the person's own session: only for the person using Skipii.
         if (failed.isNotEmpty() && isActive() && Account.signedIn) {
-            runCatching { fromSubscriptions(context, prefs, failed, stillOn, label) }
+            runCatching { PlaybackPriority.feed { fromSubscriptions(context, prefs, failed, stillOn, label) } }
                 .onSuccess { found += it; AppLog.i(TAG, "new videos: ${failed.size} channels from the Subscriptions feed instead") }
                 .onFailure { AppLog.w(TAG, "new videos: Subscriptions feed failed too (${it.message})") }
         }

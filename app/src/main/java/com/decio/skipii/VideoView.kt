@@ -93,12 +93,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -133,7 +131,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -484,23 +481,6 @@ fun VideoContent(
         // With the controls hidden, loading still shows: a small spinner in the middle.
         if (!controlsVisible && (state.isBuffering || state.hidesStaleVideo || (state.loading && state.details == null))) {
             CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.align(Alignment.Center).size(36.dp))
-        }
-        // Waiting out a bot check (BotCheck): the spinner says why this is taking a while.
-        val waiting by BotCheck.waiting.collectAsState()
-        val botWait by animateFloatAsState(
-            if (!controlsVisible && state.current?.id in waiting) 1f else 0f,
-            label = "botWait",
-        )
-        if (botWait > 0f) {
-            Text(
-                stringResource(R.string.video_bot_check_waiting),
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                style = LocalTextStyle.current.copy(shadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 8f)),
-                modifier = Modifier.align(Alignment.Center).padding(top = 76.dp, start = 32.dp, end = 32.dp).graphicsLayer { alpha = botWait },
-            )
         }
         SkippedNote(state, Modifier.align(Alignment.TopCenter).padding(top = 12.dp).graphicsLayer { alpha = controlsAlpha() })
         // The Ask pill stays reachable while the controls are hidden.
@@ -2112,9 +2092,7 @@ internal fun QualityRow(title: String, subtitle: String?, selected: Boolean, onC
 }
 
 /**
- * What went wrong, over the video, with Try again. YouTube's bot check ([PlayerState.botCheck])
- * also says what usually clears it (a new address from airplane mode) and offers the video in
- * YouTube's own app, which isn't refused.
+ * Keep the official handoff in reach even on a short stage.
  */
 @Composable
 internal fun BoxScope.ErrorPanel(message: String, state: PlayerState, onCollapse: () -> Unit) {
@@ -2126,10 +2104,10 @@ internal fun BoxScope.ErrorPanel(message: String, state: PlayerState, onCollapse
     ) {
         Icon(Icons.Rounded.ErrorOutline, null, tint = Color.White, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(8.dp))
-        if (state.botCheck) {
+        if (state.botCheck && Account.signedIn) {
             Text(stringResource(R.string.player_error_bot_check), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(YouTube.botCheckHintRes()), color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.player_error_bot_check_signed_in), color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
         } else {
             Text(message, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, textAlign = TextAlign.Center)
         }
@@ -2139,14 +2117,14 @@ internal fun BoxScope.ErrorPanel(message: String, state: PlayerState, onCollapse
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (state.offerYouTube) {
+                Box(
+                    Modifier.pressable(onClick = { state.openInYouTube(context) }).clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 9.dp),
+                ) { Text(stringResource(R.string.video_open_in_youtube), color = Color(0xFF141414), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
+            }
             Box(
                 Modifier.pressable(onClick = state::retry).clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 9.dp),
             ) { Text(stringResource(R.string.video_try_again), color = Color(0xFF141414), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
-            if (state.offerYouTube) {
-                Box(
-                    Modifier.pressable(onClick = { state.openInYouTube(context) }).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 18.dp, vertical = 9.dp),
-                ) { Text(stringResource(R.string.video_open_in_youtube), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
-            }
             // GitHub #102: what Skipii noted on the way here, for an issue or an e-mail (Diagnostics.kt).
             val sendReport = rememberProblemReportSender(state)
             Box(

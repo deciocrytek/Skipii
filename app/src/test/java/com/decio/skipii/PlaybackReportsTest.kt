@@ -14,45 +14,81 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class PlaybackReportsTest {
-    @Test fun overlappingBotChecksCancelIndependentlyEvenOnReopen() = runBlocking {
-        fun waiting(id: String) = launch(start = CoroutineStart.UNDISPATCHED) {
-            BotCheck.retrying(id, longArrayOf(60_000)) { throw SignInConfirmNotBotException("confirmation") }
+    @Test fun confirmationStopsBothPlayerEndpointsAndSurvivesWrappedRestore() {
+        val status = """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Confirm you are not a bot"}}"""
+        for (reel in listOf(false, true)) {
+            val path = if (reel) "reel/reel_item_watch" else "player"
+            val body = if (reel) """{"playerResponse":$status}""" else status
+            Net.trackExtraction {
+                val failure = runCatching {
+                    PlayerFallback.substitute("https://youtubei.googleapis.com/youtubei/v1/$path", null, body)
+                }.exceptionOrNull()!!
+                assertTrue(failure is SignInConfirmNotBotException)
+                Net.noteExtractionFailure(SocketTimeoutException())
+                assertSame(failure, Net.confirmationFailure())
+                assertEquals(PlaybackFailure.Bot, playbackFailure(MissingLinks(failure)))
+            }
         }
-        val first = waiting("a")
-        val second = waiting("a")
-        val third = waiting("b")
-        first.cancelAndJoin()
-        assertEquals(setOf("a", "b"), BotCheck.waiting.value)
-        second.cancelAndJoin()
-        assertEquals(setOf("b"), BotCheck.waiting.value)
-        third.cancelAndJoin()
-        assertTrue(BotCheck.waiting.value.isEmpty())
     }
 
-    @Test fun networkLossDuringBotCheckDoesNotKeepOldError() = runBlocking {
-        var calls = 0
-        val failure = runCatching {
-            BotCheck.retrying("a", longArrayOf(1, 1)) {
-                if (++calls == 1) throw SignInConfirmNotBotException("confirmation")
-                throw UnknownHostException("offline")
+    @Test fun onlyExplicitRetryOrExpiryReopensARestrictedItem() {
+        var time = 0L
+        val gate = ConfirmationGate { time }
+        for (reason in listOf(PlaybackFailure.Bot, PlaybackFailure.Login)) {
+            var calls = 0
+            repeat(3) {
+                val failure = runCatching {
+                    gate.check("restricted") { calls++; throw reason.confirmationError() }
+                }.exceptionOrNull()!!
+                assertEquals(reason, playbackFailure(failure))
+                assertFalse(reason.reconnect)
+                assertTrue(reason.external)
             }
-        }.exceptionOrNull()!!
-        assertEquals(2, calls)
-        assertEquals(PlaybackFailure.Offline, playbackFailure(failure))
-        assertTrue(BotCheck.waiting.value.isEmpty())
+            assertEquals(1, calls)
+            assertTrue(gate.coolingDown())
+            assertEquals("ok", gate.check("another") { "ok" })
+            gate.clear("restricted")
+            assertEquals("retry", gate.check("restricted") { "retry" })
+            runCatching { gate.check("restricted") { throw reason.confirmationError() } }
+            time += 60_000
+            assertEquals("available", gate.check("restricted") { "available" })
+        }
     }
 
-    @Test fun repeatedChallengeEndsAfterBoundedAttempts() = runBlocking {
-        var calls = 0
-        val failure = runCatching {
-            BotCheck.retrying("a", longArrayOf(1, 1)) {
-                calls++
-                throw SignInConfirmNotBotException("confirmation")
-            }
-        }.exceptionOrNull()!!
-        assertEquals(3, calls)
-        assertEquals(PlaybackFailure.Bot, playbackFailure(failure))
-        assertTrue(BotCheck.waiting.value.isEmpty())
+    @Test fun timeoutAndProgressAreIndependentOfHttpAndConfirmation() {
+        assertEquals(PlaybackFailure.ConnectTimeout, playbackFailure(MissingLinks(SocketTimeoutException("failed to connect after 5000ms"))))
+        assertEquals(PlaybackFailure.Timeout, playbackFailure(SocketTimeoutException("Read timed out")))
+        val stall = BufferProgress()
+        stall.reset(0, 118_000)
+        assertFalse(stall.expired(20_000, 118_547))
+        assertFalse(stall.expired(40_000, 118_547))
+        assertTrue(stall.expired(50_000, 118_547))
+        stall.reset(70_000, 0)
+        assertFalse(stall.expired(90_000, 1))
+        assertTrue(stall.expired(130_000, 2))
+    }
+
+    @Test fun backgroundFeedsYieldAndResumeWithinTheirSharedLimit() = runBlocking {
+        val finish = CompletableDeferred<Unit>()
+        PlaybackPriority.buffering.value = true
+        val jobs = (1..8).map { launch(start = CoroutineStart.UNDISPATCHED) { PlaybackPriority.feed { finish.await() } } }
+        try {
+            assertEquals(0, PlaybackPriority.activeFeeds.get())
+            jobs.first().cancelAndJoin()
+            PlaybackPriority.buffering.value = false
+            withTimeout(2000) { while (PlaybackPriority.activeFeeds.get() < 4) yield() }
+            assertEquals(4, PlaybackPriority.activeFeeds.get())
+        } finally {
+            PlaybackPriority.buffering.value = false
+            finish.complete(Unit)
+            jobs.joinAll()
+        }
+        assertEquals(0, PlaybackPriority.activeFeeds.get())
+    }
+
+    @Test fun aStalledPinnedPlaylistCanAdaptDownButNeverAboveTheSelection() {
+        val ladder = listOf(144, 360, 720, 1080).map { HlsChoice.Variant(it, 30, true) }
+        assertEquals(listOf(0, 1, 2), HlsChoice.variants(ladder, 720, { _, _ -> true }, adapt = true))
     }
 
     @Test fun noStreamsDenialsAndTransportFailuresHaveSeparateActions() {

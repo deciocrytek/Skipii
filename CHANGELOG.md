@@ -10,6 +10,14 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.35
+
+### Fixed
+- **Fullscreen rotation.** Swipe up or tap fullscreen and the video stays in landscape for at least five seconds while you turn your phone. You can still swipe down or press Back right away.
+- **Playback confirmation.** When YouTube asks for confirmation, Skipii offers Open in YouTube immediately. Restoring the queue or switching networks no longer repeats the request.
+- **Slow connections.** While a video buffers, new subscription checks wait. A stalled video can lower its quality temporarily without changing your saved setting. If loading stops, you can retry from the same spot.
+- **Videos stopping near one minute.** Skipii now handles rejected stream links without cycling through video qualities. If a refresh fails, Open in YouTube keeps your place.
+
 ## 0.6.33
 
 ### New

@@ -48,9 +48,6 @@ object Net {
     /** Extractor requests under way, so a network switch can drop them ([networkChanged]). */
     internal val extractorCalls: MutableSet<okhttp3.Call> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    /** Whether the phone's active default network is Wi-Fi (shapes the bot-check hint: airplane mode doesn't change a router's IP). */
-    @Volatile var onWifi = false
-
     /** Runs [request] on [client] while tracking it in [extractorCalls] so a network change cancels it immediately. */
     internal inline fun <T> executeExtractor(request: okhttp3.Request, client: OkHttpClient = extractorClient, read: (okhttp3.Response) -> T): T {
         val call = client.newCall(request)
@@ -62,11 +59,7 @@ object Net {
         }
     }
 
-    /**
-     * Counts connections coming up after none, or a switch to another network. The player tries again on each when
-     * the open video failed for want of a connection or on YouTube's bot check (its advice is airplane mode on and
-     * off: the network coming back is that moment).
-     */
+    /** A new connection can recover a transport failure. */
     val networkUps = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     /**
@@ -96,7 +89,10 @@ object Net {
         return try { load() } finally { extraction.remove() }
     }
 
-    internal fun noteExtractionFailure(error: Exception) { extraction.get()?.failure = error }
+    internal fun confirmationFailure() = extractionFailure()?.takeIf { playbackFailure(it).needsConfirmation }
+    internal fun noteExtractionFailure(error: Exception) {
+        if (confirmationFailure() == null) extraction.get()?.failure = error
+    }
     internal fun extractionFailure() = extraction.get()?.failure
 
     /**

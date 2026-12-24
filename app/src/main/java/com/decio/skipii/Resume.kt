@@ -125,6 +125,23 @@ object SavedSession {
         prefs = People.prefs(context, "session")
     }
 
+    // Keep only a restriction on the saved player, never a list of failed lookups or account data.
+    internal fun rememberConfirmation(id: String, reason: PlaybackFailure) {
+        if (load().firstOrNull()?.id == id) {
+            prefs?.edit()?.putString("confirmationId", id)?.putBoolean("bot", reason == PlaybackFailure.Bot)?.apply()
+        }
+    }
+
+    internal fun confirmation(id: String): PlaybackFailure? {
+        val p = prefs ?: return null
+        if (p.getString("confirmationId", null) != id) return null
+        return if (p.getBoolean("bot", false)) PlaybackFailure.Bot else PlaybackFailure.Login
+    }
+
+    internal fun clearConfirmation(id: String) {
+        if (confirmation(id) != null) prefs?.edit()?.remove("confirmationId")?.remove("bot")?.apply()
+    }
+
     /** Current video first, then the queue; empty when nothing was left open. */
     fun load(): List<Entry> {
         val raw = prefs?.getString("items", null) ?: return emptyList()
@@ -145,6 +162,7 @@ object SavedSession {
 
     fun save(items: List<Entry>) {
         val edit = prefs?.edit() ?: return
+        if (items.firstOrNull()?.id != prefs?.getString("confirmationId", null)) edit.remove("confirmationId").remove("bot")
         if (items.isEmpty()) { edit.remove("items").apply(); return }
         val array = JSONArray()
         items.forEach {

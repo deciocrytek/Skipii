@@ -4,12 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.Image
@@ -19,7 +14,6 @@ import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
@@ -223,10 +217,6 @@ object YouTube {
     }
 
     /**
-     * [wait] false: no quiet retries through a bot check ([BotCheck.withoutWaiting]) — Shorts
-     * would rather move on than hold a short on a spinner for up to half a minute.
-     */
-    /**
      * Music (#35: it plays at 1× even with a speed remembered): YouTube's own category, or a channel
      * YouTube makes for an artist's tracks ("Artist - Topic"). Categories come in English (hl=en).
      */
@@ -234,16 +224,16 @@ object YouTube {
         runCatching { info.category }.getOrNull().equals("Music", ignoreCase = true) ||
             info.uploaderName.orEmpty().endsWith(" - Topic")
 
-    suspend fun details(id: String, wait: Boolean = true, shortWait: Boolean = false, allowPartial: Boolean = true): VideoDetails = withContext(Dispatchers.IO) {
+    suspend fun details(id: String): VideoDetails = withContext(Dispatchers.IO) {
         // Local bytes should start immediately even when Android still reports a dead network as online.
-        Downloads.details(id) ?: liveDetails(id, wait, shortWait, allowPartial)
+        Downloads.details(id) ?: liveDetails(id)
     }
 
     suspend fun refreshDownload(id: String): VideoDetails? {
         if (!Downloads.online || !Downloads.isReady(id)) return null
         return try {
             kotlinx.coroutines.withTimeoutOrNull(8_000) {
-                Downloads.overlay(liveDetails(id, wait = false, shortWait = false, allowPartial = true))
+                Downloads.overlay(liveDetails(id))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -253,8 +243,8 @@ object YouTube {
         }
     }
 
-    internal suspend fun liveDetails(id: String, wait: Boolean, shortWait: Boolean, allowPartial: Boolean): VideoDetails = withContext(Dispatchers.IO) {
-        val info = StreamCache.resolve(id, wait, shortWait, allowPartial)
+    internal suspend fun liveDetails(id: String, shortWait: Boolean = false): VideoDetails = withContext(Dispatchers.IO) {
+        val info = StreamCache.resolve(id, shortWait)
         val audioTracks = AudioTracks.from(info)
         val picked = StreamSelection.pick(info, id)
         val live = StreamSelection.isLive(info)
@@ -373,17 +363,13 @@ object YouTube {
         }
     }
 
-    /** Hint resource for YouTube's bot check: airplane mode changes a mobile IP, not a Wi-Fi router's. */
-    fun botCheckHintRes(onWifi: Boolean = Net.onWifi): Int =
-        if (onWifi) R.string.player_error_bot_check_hint_wifi else R.string.player_error_bot_check_hint
-
     /** Turns extractor failures into a sentence a person can act on. */
     fun friendlyError(t: Throwable): String {
         val failure = playbackFailure(t)
         if (failure != PlaybackFailure.Bot) return str(failure.message)
         // Being signed in doesn't help here, and people wondered why (videos are fetched without the account).
         val signedIn = if (Account.signedIn) " " + str(R.string.player_error_bot_check_signed_in) else ""
-        return str(failure.message) + signedIn + "\n" + str(botCheckHintRes())
+        return str(failure.message) + signedIn
     }
 }
 
@@ -394,19 +380,16 @@ object YouTube {
  */
 object StreamCache {
     private const val MAX_AGE_MS = 4 * 60 * 60 * 1000L
-    /** A load whose stream request was refused ([keepRefused]): the next open after this tries again. */
-    private const val REFUSED_MAX_AGE_MS = 10 * 60 * 1000L
     /** A live stream's watching count and its manifest's links (good for ~6 h) age faster than a video's. */
     private const val LIVE_MAX_AGE_MS = 30 * 60 * 1000L
     private class Entry(
         val info: StreamInfo,
         val loadedAt: Long,
-        val refused: Boolean = false,
         /** The direct links stop after about a minute ([DirectLinks]). */
         val cutOff: Boolean = false,
     ) {
         val fresh get() = System.currentTimeMillis() - loadedAt <
-            if (refused) REFUSED_MAX_AGE_MS else if (StreamSelection.isLive(info)) LIVE_MAX_AGE_MS else MAX_AGE_MS
+            if (StreamSelection.isLive(info)) LIVE_MAX_AGE_MS else MAX_AGE_MS
     }
 
     /** [id] is a live stream on air (its cached details say so): the service gives it the live rules (Live.kt). */
@@ -463,51 +446,47 @@ object StreamCache {
 
     fun get(id: String): StreamInfo? = entries.get(id)?.takeIf { it.fresh }?.info
 
-    /**
-     * Keeps [StreamsRefused.info] for the media source to play after all ([BotCheck] gave up),
-     * not for long. [getOrLoad] never returns it: every load tries for the real streams again.
-     */
-    fun keepRefused(id: String, info: StreamInfo) {
-        entries.keepIfAbsent(id, Entry(info, System.currentTimeMillis(), refused = true))
-    }
-
     // Blocking callers are the service's queue resolver, downloads and the background Shorts bank.
     fun getOrLoad(id: String): StreamInfo = runBlocking { withStreamDeadline(20_000) { awaitLinks(id) } }
 
-    suspend fun resolve(id: String, wait: Boolean = true, shortWait: Boolean = false, allowPartial: Boolean = true): StreamInfo =
+    suspend fun resolve(id: String, shortWait: Boolean = false): StreamInfo =
         withStreamDeadline(if (shortWait) 12_000 else 20_000) {
-            val load: suspend () -> StreamInfo = { Net.onceMoreAfterStall("links for $id") { awaitLinks(id) } }
-            when {
-                shortWait -> BotCheck.retryingShort(id, allowPartial, load)
-                wait -> BotCheck.retrying(id, allowPartial = allowPartial, load = load)
-                else -> BotCheck.retrying(id, longArrayOf(), allowPartial, load)
-            }
+            Net.onceMoreAfterStall("links for $id") { awaitLinks(id) }
         }
 
     private suspend fun awaitLinks(id: String): StreamInfo =
-        entries.load(id, { it.fresh && !it.refused }) { extract(id) }.info
+        entries.load(id, { it.fresh }) { confirmations.check(id) { extract(id) } }.info
+
+    private val confirmations = ConfirmationGate()
+
+    fun retryByUser(id: String) {
+        confirmations.clear(id)
+        SavedSession.clearConfirmation(id)
+        invalidate(id)
+    }
 
     private fun extract(id: String): Entry = Net.trackExtraction {
         val startedAt = SystemClock.elapsedRealtime()
         val info = try {
             StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id))
-        } catch (e: StreamInfo.StreamExtractException) {
+        } catch (e: Exception) {
+            if (e !is StreamInfo.StreamExtractException) {
+                Net.confirmationFailure()?.let { throw it }
+                throw e
+            }
             // NewPipe can throw before returning the info, dropping the failed player request's cause.
             Net.extractionFailure()?.let { throw it }
-            if (BotCheck.refusedSince(id, startedAt)) throw SignInConfirmNotBotException("Playback confirmation required")
+
             // NewPipe keeps the reason for itself ("Could not get any stream").
             AppLog.w("Skipii", "links for $id: ${generateSequence<Throwable>(e) { t -> t.cause?.takeIf { c -> c !== t } }.joinToString(" ← ") { t -> "${t.javaClass.simpleName}: ${t.message}" }}")
             throw e
         }
+        Net.confirmationFailure()?.let { throw it }
         var cutOff = false
         info.also {
             val picked = StreamSelection.pick(it, id)
             // A live stream plays from YouTube's manifest, not from separate links.
             val hasStreams = picked.usesSeparate || (StreamSelection.isLive(it) && (it.dashMpdUrl.isNotBlank() || it.hlsUrl.isNotBlank()))
-            // Details came, but the stream request was refused: a bot check, not a dead
-            // video (or one with only ANDROID's 360p combined stream), so nothing is
-            // cached and the load can be retried.
-            if (!hasStreams && BotCheck.refusedSince(id, startedAt)) throw StreamsRefused(id, it)
             if (!hasStreams && (!picked.isPlayable || StreamSelection.isLive(it))) {
                 Net.extractionFailure()?.let { failure -> throw failure }
                 throw NoPlayableStream(it.videoOnlyStreams.isNotEmpty() || it.audioStreams.isNotEmpty() || it.videoStreams.isNotEmpty())
@@ -536,108 +515,43 @@ object StreamCache {
 
     fun prefetch(id: String) {
         if (get(id) != null || entries.loading(id)) return
-        // YouTube is asking whether this connection is a bot: only what someone is waiting for asks it anything.
-        if (BotCheck.refusedLately()) return
-        prefetcher.execute { runCatching { getOrLoad(id) } }
+        if (confirmations.coolingDown() || PlaybackPriority.buffering.value) return
+        prefetcher.execute {
+            if (!confirmations.coolingDown() && !PlaybackPriority.buffering.value) runCatching { getOrLoad(id) }
+        }
     }
 }
 
-/**
- * The extractor's VISIONOS request (every stream link) was refused, but ANDROID's details
- * came; [info] may still hold ANDROID's 360p combined stream, which played silently in place
- * of the real streams before (2026-10-27).
- */
-class StreamsRefused(id: String, val info: StreamInfo) : SignInConfirmNotBotException("VISIONOS was refused for $id")
+/** Shared by the queue, details and prefetch. A failed lookup must not immediately start again
+ * when another consumer joins just after the shared request finished. */
+internal class ConfirmationGate(private val now: () -> Long = { SystemClock.elapsedRealtime() }) {
+    private val blocked = LinkedHashMap<String, PlaybackFailure>()
+    private var until = 0L
 
-/**
- * "Sign in to confirm you're not a bot" (see [PlayerFallback]) comes and goes: on 2026-10-27
- * the same client refused and then served the same videos minutes apart. A load it refuses
- * is retried quietly a few times, the player keeping its spinner with a note ([waiting]),
- * before giving up: then a 360p combined stream, if the refused load had one, plays rather
- * than nothing; else the error stands. Prefetches don't retry; only loads someone waits for.
- */
-object BotCheck {
-    private val RetryDelaysMs = longArrayOf(3_000, 8_000)
-    /** Shorter retries for the Short on screen: clears brief hiccups without holding a swipe for 30 s. */
-    private val ShortRetryDelaysMs = longArrayOf(2_000, 5_000)
-
-    // The extractor and service run off the UI thread. Publish plain values, never a
-    // Compose snapshot created by a worker. Overlapping opens may even share the same id.
-    private val attempts = mutableMapOf<Any, String>()
-    private val waitingIds = MutableStateFlow(emptySet<String>())
-    val waiting = waitingIds.asStateFlow()
-
-    @Synchronized
-    private fun waitingFor(attempt: Any, id: String?) {
-        if (id == null) attempts.remove(attempt) else attempts[attempt] = id
-        waitingIds.value = attempts.values.toSet()
+    @Synchronized fun coolingDown(): Boolean {
+        if (now() < until) return true
+        blocked.clear()
+        return false
     }
 
-    private val refusedAt = ConcurrentHashMap<String, Long>()
+    @Synchronized fun clear(id: String) { blocked.remove(id) }
 
-    /** A stream request for [id] was refused ([PlayerFallback] sees every one). */
-    fun noteRefused(id: String) {
-        refusedAt[id] = SystemClock.elapsedRealtime()
-        lastRefusedAt = SystemClock.elapsedRealtime()
-    }
-
-    @Volatile private var lastRefusedAt = 0L
-
-    /** Refused within the last minute: read-aheads wait ([StreamCache.prefetch]), they only make it worse. */
-    fun refusedLately() = lastRefusedAt > 0 && SystemClock.elapsedRealtime() - lastRefusedAt < 60_000L
-
-    fun refusedSince(id: String, since: Long) = (refusedAt[id] ?: Long.MIN_VALUE) >= since
-
-    /** [load] for [id], retried while YouTube answers with the bot check. */
-    suspend fun retrying(
-        id: String,
-        delays: LongArray = RetryDelaysMs,
-        allowPartial: Boolean = true,
-        load: suspend () -> StreamInfo,
-    ): StreamInfo {
-        val owner = Any()
+    fun <T> check(id: String, load: () -> T): T {
+        val reason = synchronized(this) { if (coolingDown()) blocked[id] else null }
+            ?: SavedSession.confirmation(id)
+        reason?.let { throw it.confirmationError() }
         try {
-            for (attempt in 0..delays.size) {
-                currentCoroutineContext().ensureActive()
-                try {
-                    return load()
-                } catch (e: SignInConfirmNotBotException) {
-                    currentCoroutineContext().ensureActive()
-                    val wait = delays.getOrNull(attempt) ?: return giveUp(id, e, allowPartial)
-                    PlayerFallback.clearVisitors()
-                    AppLog.w("Skipii", "bot check for $id; trying again in ${wait / 1000}s (${attempt + 1}/${delays.size})")
-                    waitingFor(owner, id)
-                    delay(wait)
-                }
-                // A subsequent DNS/timeout error must reach the connection panel.
+            return load()
+        } catch (e: Exception) {
+            val failure = playbackFailure(e)
+            if (failure.needsConfirmation) synchronized(this) {
+                coolingDown()
+                if (blocked.size >= 48) blocked.remove(blocked.keys.first())
+                blocked[id] = failure
+                until = now() + 60_000
             }
-            error("unreachable")
-        } finally {
-            waitingFor(owner, null)
+            throw e
         }
-    }
-
-    /** Brief retries for the Short currently on screen ([ShortRetryDelaysMs]). */
-    suspend fun retryingShort(id: String, allowPartial: Boolean = false, load: suspend () -> StreamInfo): StreamInfo =
-        retrying(id, ShortRetryDelaysMs, allowPartial, load)
-
-    /**
-     * [load] with no waiting, for items nobody is watching yet (a restored session, the
-     * queue): a restored item that resolved after its retries became the current video,
-     * replacing the one just opened meanwhile.
-     */
-    fun withoutWaiting(id: String, allowPartial: Boolean = true, load: () -> StreamInfo): StreamInfo =
-        try { load() } catch (e: SignInConfirmNotBotException) { giveUp(id, e, allowPartial) }
-
-    private fun giveUp(id: String, e: SignInConfirmNotBotException, allowPartial: Boolean): StreamInfo {
-        val partial = if (allowPartial) (e as? StreamsRefused)?.info else null
-        if (partial != null && StreamSelection.pick(partial).isPlayable) {
-            AppLog.w("Skipii", "bot check for $id; giving up on the real streams, playing the 360p combined one")
-            StreamCache.keepRefused(id, partial)
-            return partial
-        }
-        AppLog.w("Skipii", "bot check for $id; giving up")
-        throw e
     }
 }
 

@@ -177,7 +177,10 @@ object AppLog {
  * the lines that would say why.
  */
 @OptIn(UnstableApi::class)
-internal class PlaybackDiagnostics(private val player: ExoPlayer) : AnalyticsListener {
+internal class PlaybackDiagnostics(
+    private val player: ExoPlayer,
+    private val adaptiveFallback: (androidx.media3.common.MediaItem) -> androidx.media3.exoplayer.source.MediaSource? = { null },
+) : AnalyticsListener {
     private companion object {
         /** Longer than any real request: the read timeout is 30 s without a byte, and loads are a few MB. */
         const val StaleLoadMs = 5 * 60_000L
@@ -195,10 +198,29 @@ internal class PlaybackDiagnostics(private val player: ExoPlayer) : AnalyticsLis
 
     private var stallStartedAt = 0L
     private var stallBytesAtStart = 0L
-    private var stallReports = 0
+    private val stall = BufferProgress()
+    private var adaptedId: String? = null
+
+    fun release() {
+        main.removeCallbacks(stallWatch)
+        PlaybackPriority.buffering.value = false
+    }
+
+    private fun watchBuffer() {
+        main.removeCallbacks(stallWatch)
+        val waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+        PlaybackPriority.buffering.value = waiting
+        if (!waiting) return
+        stallStartedAt = SystemClock.elapsedRealtime()
+        stallBytesAtStart = bytesLoaded
+        stall.reset(stallStartedAt, player.bufferedPosition)
+        main.postDelayed(stallWatch, 10_000)
+    }
+
     private val stallWatch = object : Runnable {
         override fun run() {
             if (player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) return
+            val item = player.currentMediaItem ?: return
             val now = SystemClock.elapsedRealtime()
             val forMs = now - stallStartedAt
             val ahead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0)
@@ -210,15 +232,39 @@ internal class PlaybackDiagnostics(private val player: ExoPlayer) : AnalyticsLis
                     "${ahead / 1000.0} s loaded ahead · ${(bytesLoaded - stallBytesAtStart) / 1024} KB arrived meanwhile · " +
                     "estimate ${lastEstimateKbps} kbps · ${open.size} request(s) open" +
                     (oldest?.let { " (oldest ${(now - it.startedAt) / 1000} s, ${it.what})" } ?: "") +
-                    " · loading=${player.isLoading}" + (lastLoadError?.let { " · last load error: $it" } ?: ""),
+                    " · feeds=${PlaybackPriority.activeFeeds.get()} · loading=${player.isLoading}" + (lastLoadError?.let { " · last load error: $it" } ?: ""),
             )
-            stallReports++
-            if (stallReports < 8) main.postDelayed(this, if (stallReports < 3) 10_000 else 30_000)
+            if (!Downloads.isReady(item.mediaId)) {
+                if (stall.expired(now, player.bufferedPosition)) {
+                    AppLog.w("Skipii", "player: no playable progress, stopping the stalled request")
+                    player.stop()
+                    StreamRecovery.failed = item.mediaId to java.net.SocketTimeoutException("Playback stalled")
+                    return
+                }
+                val bitrate = player.videoFormat?.bitrate ?: 0
+                if (adaptedId != item.mediaId && ahead < 2_000 && lastEstimateKbps > 0 && lastEstimateKbps * 1000 < bitrate) {
+                    adaptiveFallback(item)?.let { source ->
+                        adaptedId = item.mediaId
+                        AppLog.i("Skipii", "player: adapting below the selected quality after a stall ($bitrate bps)")
+                        val index = player.currentMediaItemIndex
+                        val position = player.currentPosition
+                        player.addMediaSource(index + 1, source)
+                        player.removeMediaItem(index)
+                        player.seekTo(index, position)
+                        watchBuffer()
+                        return
+                    }
+                }
+            }
+            main.postDelayed(this, 10_000)
         }
     }
 
     override fun onMediaItemTransition(eventTime: AnalyticsListener.EventTime, mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
         itemId = mediaItem?.mediaId
+        if (itemId != adaptedId) adaptedId = null
+        lastEstimateKbps = 0L
+        watchBuffer()
         dropStale()
         loadErrors = 0
         lastLoadError = null
@@ -234,23 +280,15 @@ internal class PlaybackDiagnostics(private val player: ExoPlayer) : AnalyticsLis
             else -> "ended"
         }
         AppLog.i("Skipii", "player: $id $name at ${player.currentPosition / 1000}s (${(player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000} s ahead, playWhenReady=${player.playWhenReady})")
-        main.removeCallbacks(stallWatch)
-        if (state == Player.STATE_BUFFERING) {
-            stallStartedAt = SystemClock.elapsedRealtime()
-            stallBytesAtStart = bytesLoaded
-            stallReports = 0
-            main.postDelayed(stallWatch, 10_000)
-        }
+        watchBuffer()
     }
 
-    override fun onPlayWhenReadyChanged(eventTime: AnalyticsListener.EventTime, playWhenReady: Boolean, reason: Int) {
-        if (playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
-            main.removeCallbacks(stallWatch)
-            stallStartedAt = SystemClock.elapsedRealtime()
-            stallBytesAtStart = bytesLoaded
-            stallReports = 0
-            main.postDelayed(stallWatch, 10_000)
-        }
+    override fun onPlayWhenReadyChanged(eventTime: AnalyticsListener.EventTime, playWhenReady: Boolean, reason: Int) = watchBuffer()
+
+    override fun onPositionDiscontinuity(
+        eventTime: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
+    ) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) watchBuffer()
     }
 
     override fun onLoadStarted(eventTime: AnalyticsListener.EventTime, info: LoadEventInfo, data: MediaLoadData) {
@@ -289,7 +327,7 @@ internal class PlaybackDiagnostics(private val player: ExoPlayer) : AnalyticsLis
         bytesLoaded += info.bytesLoaded
         val http = (error as? HttpDataSource.InvalidResponseCodeException)?.responseCode
             ?: generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-        lastLoadError = "${http?.let { "HTTP $it " } ?: ""}${error.javaClass.simpleName}"
+        lastLoadError = "${http?.let { "HTTP $it " } ?: ""}${playbackFailure(error)} (${error.javaClass.simpleName})"
         loadErrors++
         // Retried quietly by the player; only the first few per video, the stall line counts the rest.
         if (loadErrors <= 6) {
@@ -397,7 +435,6 @@ object ProblemReport {
         player.stuckForMs.takeIf { it > 0 }?.let { appendLine("- Loading for ${it / 1000} s") }
         if (StreamRecovery.recovering != null) appendLine("- Recovering `${StreamRecovery.recovering}` (fresh links or a smaller format)")
         DecoderLimits.summary()?.let { appendLine("- Left out (decoder wouldn't start): $it") }
-        BotCheck.waiting.value.forEach { appendLine("- Waiting out a bot check for `$it`") }
         val d = player.details
         if (d != null) {
             appendLine("- Audio tracks: ${if (d.audioTracks.isEmpty()) "one" else d.audioTracks.joinToString { "${it.id}${if (it.isOriginal) " (original)" else if (it.autoDubbed) " (auto-dub)" else ""}" }}; playing ${d.audioTrackId ?: "default"}")

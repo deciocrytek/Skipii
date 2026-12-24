@@ -272,17 +272,20 @@ object YouTubeLinks {
     fun openExternally(context: android.content.Context, url: String): Boolean {
         val pm = context.packageManager
         val base = view(url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        val candidates = pm.queryIntentActivities(base, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
-            .map { it.activityInfo.packageName }
-            .filter { it != context.packageName }
-        val target = candidates.firstOrNull { it == "com.google.android.youtube" } ?: candidates.firstOrNull()
-        val intent = if (target != null) android.content.Intent(base).setPackage(target) else base
-        return try {
-            context.startActivity(intent)
-            true
-        } catch (_: android.content.ActivityNotFoundException) {
-            false
+        // Android may return only Skipii for youtube.com when it owns the link. Discover
+        // browsers separately. Never send an implicit watch intent back to our own player.
+        val browsers = handlers(pm, "https://example.com") - context.packageName
+        val youtube = "com.google.android.youtube"
+        val targets = listOf(youtube) + browsers
+        for (target in targets) {
+            try {
+                context.startActivity(android.content.Intent(base).setPackage(target))
+                return true
+            } catch (_: android.content.ActivityNotFoundException) {
+                // The official app may be absent or disabled.
+            }
         }
+        return false
     }
 
     private fun view(url: String) = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))

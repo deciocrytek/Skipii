@@ -313,15 +313,9 @@ class ShortsLogicTest {
         assertFalse(isBotCheckOrRateLimit(io))
         assertFalse(isBotCheckOrRateLimit(other))
 
-        assertTrue(isNetworkRetryable(bot))
+        assertFalse(isNetworkRetryable(bot))
         assertTrue(isNetworkRetryable(io))
         assertFalse(isNetworkRetryable(other))
-    }
-
-    @Test
-    fun botCheckHintAdaptsToWifiVsMobile() {
-        assertEquals(R.string.player_error_bot_check_hint_wifi, YouTube.botCheckHintRes(onWifi = true))
-        assertEquals(R.string.player_error_bot_check_hint, YouTube.botCheckHintRes(onWifi = false))
     }
 
     @Test

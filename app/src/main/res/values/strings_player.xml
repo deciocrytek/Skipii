@@ -44,18 +44,19 @@
     <!-- ── Errors shown over the video ── -->
     <string name="player_error_no_stream">No playable stream was found for this video.</string>
     <string name="player_error_connection">Lost the connection. Check your network and try again.</string>
-    <string name="player_error_refused">YouTube refused the stream. Try again.</string>
+    <string name="player_error_refused">YouTube refused this stream. You can continue in YouTube.</string>
     <string name="player_error_unplayable">This video couldn\'t be played.</string>
     <!-- Errors from loading a video or a page (YouTube.friendlyError), shown in the player and on pages. -->
     <string name="player_error_age_restricted">Skipii plays videos anonymously, even when signed in. Open this age-restricted video in YouTube.</string>
     <string name="player_error_login">This video requires sign-in for playback. Open it in YouTube.</string>
     <string name="player_error_response">YouTube returned an unexpected response. Try again.</string>
     <string name="player_error_service">YouTube is temporarily unavailable. Try again later.</string>
+    <string name="player_error_connect_timeout">The connection to YouTube timed out. Check your network and try again.</string>
     <string name="player_error_timeout">YouTube took too long to respond. Check your connection and try again.</string>
     <string name="player_error_geo">This video isn\'t available in your country.</string>
-    <string name="player_error_bot_check">YouTube is asking to confirm you\'re not a bot.</string>
+    <string name="player_error_bot_check">Open YouTube to confirm you\'re not a bot.</string>
     <!-- Follows player_error_bot_check for someone signed in with Google. -->
-    <string name="player_error_bot_check_signed_in">Signing in doesn\'t change this: Skipii fetches videos without your account.</string>
+    <string name="player_error_bot_check_signed_in">You\'re signed in, but Skipii requests videos without your account.</string>
     <string name="player_error_bot_check_hint">Turning airplane mode on and back off usually fixes it.</string>
     <string name="player_error_bot_check_hint_wifi">Switching to mobile data or turning off a VPN usually fixes it.</string>
     <string name="player_error_private">This video is private.</string>

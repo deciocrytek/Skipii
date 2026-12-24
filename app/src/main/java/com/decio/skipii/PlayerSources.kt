@@ -71,12 +71,12 @@ internal object HlsChoice {
     data class Variant(val side: Int, val fps: Int, val avc: Boolean)
 
     /** Indices into [variants]: one codec, the picked [height] (or the nearest below), else every rung up to 1080p. */
-    fun variants(variants: List<Variant>, height: Int?, allows: (Int, Int) -> Boolean): List<Int> {
+    fun variants(variants: List<Variant>, height: Int?, allows: (Int, Int) -> Boolean, adapt: Boolean = false): List<Int> {
         val known = variants.indices.filter { variants[it].side > 0 }.ifEmpty { return variants.indices.toList() }
         val allowed = known.filter { allows(variants[it].side, variants[it].fps) }.ifEmpty { listOf(known.minBy { variants[it].side }) }
         val ceiling = height ?: 1080
         val under = allowed.filter { variants[it].side <= ceiling }.ifEmpty { listOf(allowed.minBy { variants[it].side }) }
-        val wanted = if (height == null) under else under.maxOf { variants[it].side }.let { best -> under.filter { variants[it].side == best } }
+        val wanted = if (height == null || adapt) under else under.maxOf { variants[it].side }.let { best -> under.filter { variants[it].side == best } }
         // H.264 first, as everywhere: every phone decodes it in hardware, and the player won't switch between codecs.
         return wanted.filter { variants[it].avc }.ifEmpty { wanted }
     }
@@ -97,7 +97,7 @@ internal object HlsChoice {
     }
 
     @OptIn(UnstableApi::class)
-    fun keep(p: HlsMultivariantPlaylist, height: Int?, trackId: String?): HlsMultivariantPlaylist {
+    fun keep(p: HlsMultivariantPlaylist, height: Int?, trackId: String?, adapt: Boolean = false): HlsMultivariantPlaylist {
         val kept = variants(
             p.variants.map { v ->
                 val f = v.format
@@ -107,7 +107,7 @@ internal object HlsChoice {
                     avc = f.codecs?.startsWith("avc") == true,
                 )
             },
-            height, DecoderLimits::allows,
+            height, DecoderLimits::allows, adapt,
         )
         // The same sound comes in two groups, low and high; the best picture's is the high one.
         val group = kept.maxByOrNull { p.variants[it].format.bitrate }?.let { p.variants[it].audioGroupId }
@@ -121,7 +121,7 @@ internal object HlsChoice {
     }
 }
 
-/** A queued video whose links couldn't be fetched when it came up; [StreamRecoverer] tries once more, then says why. */
+/** A queued video without links. Preserve an actual lookup failure so recovery can show it directly. */
 internal class MissingLinks(cause: Throwable? = null) : FileNotFoundException("Unresolved queue item") {
     init { if (cause != null) initCause(cause) }
 }

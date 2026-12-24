@@ -27,8 +27,100 @@ class StreamRecoveryTest {
 
     @Test fun playingVideoKeepsPlayingAfterRecovery() = exercise(denyReplacement = false, playing = true)
 
-    private fun exercise(denyReplacement: Boolean, playing: Boolean = false) = runBlocking {
-        val position = 217_000L
+    @Test fun refusesAt56SecondsAndStopsAfterOneRefresh() = exercise(true, position = 56_000)
+    @Test fun refreshAt59SecondsResumesFromTheSamePosition() = exercise(false, position = 59_000)
+
+    @Test fun stalledPlaybackReleasesFeedsAndStopsItsLookup() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        withContext(Dispatchers.Main) {
+            val player = ExoPlayer.Builder(context).build()
+            val diagnostics = PlaybackDiagnostics(player)
+            val stopped = CompletableDeferred<Unit>()
+            val item = MediaItem.Builder().setMediaId("stalled").setUri("https://fixture.invalid").build()
+            try {
+                player.addAnalyticsListener(diagnostics)
+                player.setMediaSource(LinksLater(item, {
+                    try { awaitCancellation() } finally { stopped.complete(Unit) }
+                }, { error("no response") }))
+                player.playWhenReady = true
+                player.prepare()
+                withTimeout(5_000) { while (!PlaybackPriority.buffering.value) delay(10) }
+                val feed = async(start = CoroutineStart.UNDISPATCHED) { PlaybackPriority.feed { "resumed" } }
+                assertFalse(feed.isCompleted)
+                withTimeout(45_000) {
+                    stopped.await()
+                    assertEquals("resumed", feed.await())
+                }
+                assertEquals(Player.STATE_IDLE, player.playbackState)
+                assertEquals(PlaybackFailure.Timeout, playbackFailure(StreamRecovery.failed!!.second))
+            } finally {
+                diagnostics.release()
+                player.release()
+                StreamRecovery.failed = null
+            }
+        }
+    }
+
+    @Test fun restoredConfirmationDoesNotStartASecondLookup() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        withContext(Dispatchers.Main) {
+            val player = ExoPlayer.Builder(context).build()
+            val calls = AtomicInteger()
+            val factory = ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(OkHttpClient()))
+            val recoverer = StreamRecoverer(player, factory) { calls.incrementAndGet() }
+            try {
+                player.addListener(recoverer)
+                val item = MediaItem.Builder().setMediaId("restricted").setUri("https://fixture.invalid").build()
+                player.setMediaSource(LinksLater(item, {
+                    calls.incrementAndGet()
+                    throw PlaybackFailure.Bot.confirmationError()
+                }, factory::createMediaSource), 59_000L)
+                player.prepare()
+                withTimeout(5_000) { while (player.playerError == null) delay(20) }
+                assertEquals(1, calls.get())
+                assertEquals(PlaybackFailure.Bot, playbackFailure(StreamRecovery.failed!!.second))
+                assertNull(StreamRecovery.recovering)
+                assertEquals(1, player.mediaItemCount)
+                assertEquals("restricted", player.currentMediaItem?.mediaId)
+            } finally {
+                recoverer.cancel()
+                player.release()
+            }
+        }
+    }
+
+    @Test fun connectAndReadTimeoutAttemptsAreBoundedThenManualRetryPlays() = runBlocking {
+        for (connect in listOf(true, false)) {
+            val attempts = AtomicInteger()
+            val media = silence()
+            val limit = if (connect) 2 else 3
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                if (attempts.incrementAndGet() <= limit) throw java.net.SocketTimeoutException(
+                    if (connect) "failed to connect after 5000ms" else "Read timed out")
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("fixture").header("Content-Type", "audio/wav").body(media.toResponseBody()).build()
+            }.build()
+            val factory = ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(client))
+                .setLoadErrorHandlingPolicy(MediaLoadPolicy)
+            withContext(Dispatchers.Main) {
+                val player = ExoPlayer.Builder(InstrumentationRegistry.getInstrumentation().targetContext).build()
+                try {
+                    player.setMediaSource(factory.createMediaSource(MediaItem.fromUri("https://fixture.invalid/audio.wav")))
+                    player.prepare()
+                    withTimeout(6_000) { while (player.playerError == null) delay(20) }
+                    assertEquals(limit, attempts.get())
+                    assertEquals(if (connect) PlaybackFailure.ConnectTimeout else PlaybackFailure.Timeout, playbackFailure(player.playerError!!))
+                    player.prepare()
+                    withTimeout(6_000) { while (player.playbackState != Player.STATE_READY) delay(20) }
+                    assertNull(player.playerError)
+                } finally {
+                    player.release()
+                }
+            }
+        }
+    }
+
+    private fun exercise(denyReplacement: Boolean, playing: Boolean = false, position: Long = 217_000L) = runBlocking {
         val media = silence()
         val resolutions = AtomicInteger()
         val denied = AtomicInteger()
@@ -43,11 +135,16 @@ class StreamRecoveryTest {
                 .body((if (refuse) byteArrayOf() else media.copyOfRange(offset, media.size)).toResponseBody())
                 .build()
         }.build()
+        // A 1 MiB read already covers 65 seconds of this WAV. Keep the seek outside the
+        // initial buffer so it always reaches the fake HTTP server, even on a fast emulator.
         val factory = ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(client))
+            .setContinueLoadingCheckIntervalBytes(16_000)
             .setLoadErrorHandlingPolicy(MediaLoadPolicy)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         withContext(Dispatchers.Main) {
-            val player = ExoPlayer.Builder(context).build()
+            val control = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(2_000, 5_000, 1_000, 2_000).build()
+            val player = ExoPlayer.Builder(context).setLoadControl(control).build()
             val recoverer = StreamRecoverer(player, factory) { resolutions.incrementAndGet() }
             try {
                 player.addListener(recoverer)
@@ -55,6 +152,7 @@ class StreamRecoveryTest {
                 player.setMediaSource(factory.createMediaSource(item))
                 player.prepare()
                 withTimeout(15_000) { while (player.playbackState != Player.STATE_READY) delay(20) }
+                assertTrue("seek already buffered", player.bufferedPosition < position)
                 val selection = player.trackSelectionParameters
                 player.playWhenReady = playing
                 player.seekTo(position)

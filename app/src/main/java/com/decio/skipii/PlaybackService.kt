@@ -168,7 +168,7 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // What the engine does that it otherwise keeps to itself: retried loads, stalls, formats (Diagnostics.kt).
-        player.addAnalyticsListener(PlaybackDiagnostics(player))
+        diagnostics = PlaybackDiagnostics(player, sources::adaptiveFallback).also(player::addAnalyticsListener)
         player.addListener(SponsorSkipper(player))
         player.addListener(SpeedKeeper(player))
         liveGuard = LiveGuard(player).also(player::addListener)
@@ -268,6 +268,7 @@ class PlaybackService : MediaSessionService() {
         pauseAllPlayersAndStopSelf()
     }
 
+    private var diagnostics: PlaybackDiagnostics? = null
     private var recoverer: StreamRecoverer? = null
     private var resumeSaver: ResumeSaver? = null
     private var liveGuard: LiveGuard? = null
@@ -280,6 +281,7 @@ class PlaybackService : MediaSessionService() {
         UpNextHold.unbind()
         ChapterPlayback.bind(null)
         recoverer?.cancel()
+        diagnostics?.release()
         liveGuard?.release()
         resumeSaver?.saveNow()
         watchTime?.finish()
@@ -420,6 +422,7 @@ internal class StreamRecoverer(
     private val scope = CoroutineScope(Dispatchers.Main)
     private var recovery: Job? = null
     private val budget = RecoveryBudget()
+    private val missingBudget = RecoveryBudget()
     private var replacing = false
 
     fun cancel() {
@@ -433,6 +436,7 @@ internal class StreamRecoverer(
         if (!replacing) {
             cancel()
             budget.reset()
+            missingBudget.reset()
         }
     }
 
@@ -450,12 +454,31 @@ internal class StreamRecoverer(
         val aired = if (live && !atEdge) player.liveAiredAtMs() else 0L
         val now = android.os.SystemClock.elapsedRealtime()
         if (Downloads.isReady(id)) return
-        val unresolved = error.cause is MissingLinks
-        if (!unresolved && !error.shouldRefreshLinks()) return
+        // A queued lookup already has its own retry and deadline. Preserve its actual failure across
+        // the controller boundary, where Media3 can lose the cause of a custom IOException.
+        val missing = error.cause as? MissingLinks
+        val unresolved = missing != null && !error.shouldRefreshLinks()
+        if (unresolved && missing?.cause != null) {
+            val cause = checkNotNull(missing.cause)
+            val reason = playbackFailure(cause)
+            if (reason.needsConfirmation) SavedSession.rememberConfirmation(id, reason)
+            StreamRecovery.failed = id to cause
+            return
+        }
+        if (!unresolved && !error.shouldRefreshLinks()) {
+            if (error.errorCode in listOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)) StreamRecovery.failed = id to error
+            return
+        }
         val position = player.currentPosition
-        if (!budget.tryAgain(id, position, live, now)) {
+        // A previously empty queue slot isn't a refusal. Filling it must not spend the one
+        // refresh that can recover a real 403 just after the resume position.
+        val allowance = if (unresolved) missingBudget else budget
+        if (!allowance.tryAgain(id, position, live, now)) {
+            StreamRecovery.failed = id to error
             StreamCache.invalidate(id)
-            AppLog.w("Skipii", "stream refused again for $id at ${position / 1000}s; giving up")
+            val why = if (unresolved) "still missing links" else "stream refused again"
+            AppLog.w("Skipii", "$why for $id at ${position / 1000}s; giving up")
             return
         }
         val window = player.windowUidAt(player.currentMediaItemIndex)
@@ -529,9 +552,21 @@ internal class RecoveryBudget {
 /** The service can replace a denied URL. Repeating the identical range first just delays that decision. */
 @OptIn(UnstableApi::class)
 internal object MediaLoadPolicy : DefaultLoadErrorHandlingPolicy() {
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-        if (loadErrorInfo.exception.httpStatus() in listOf(403, 410)) C.TIME_UNSET
-        else super.getRetryDelayMsFor(loadErrorInfo)
+    // DASH and HLS ask about track exclusion before asking about retry delays. A refusal
+    // applies to the links, so hand it to StreamRecoverer without exhausting every quality.
+    override fun isEligibleForFallback(exception: java.io.IOException): Boolean =
+        exception.httpStatus() !in listOf(403, 410) && super.isEligibleForFallback(exception)
+
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        val error = loadErrorInfo.exception
+        if (error.httpStatus() in listOf(403, 410)) return C.TIME_UNSET
+        val limit = when (playbackFailure(error)) {
+            PlaybackFailure.ConnectTimeout -> 1
+            PlaybackFailure.Timeout -> 2
+            else -> return super.getRetryDelayMsFor(loadErrorInfo)
+        }
+        return if (loadErrorInfo.errorCount > limit) C.TIME_UNSET else 500L * loadErrorInfo.errorCount
+    }
 }
 
 /**
@@ -941,8 +976,25 @@ internal class YouTubeMediaSourceFactory(context: Context, private val mainPlaye
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val source = if (Downloads.isReady(mediaItem.mediaId) || StreamCache.get(mediaItem.mediaId) != null) build(mediaItem)
-        else LinksLater(mediaItem, { StreamCache.resolve(it, wait = false) }, ::build)
+        else LinksLater(mediaItem, { StreamCache.resolve(it) }, ::build)
         return if (mainPlayer) TrimmedSource(source, MemoryBudgetLoadControl.BUDGET_BYTES, MemoryBudgetLoadControl.BACK_BUFFER_MS * 1_000L) else source
+    }
+
+    /** One stalled VOD can adapt down without changing the quality preference for future videos. */
+    fun adaptiveFallback(item: MediaItem): MediaSource? {
+        val height = QualityPreference.height ?: return null
+        val info = StreamCache.get(item.mediaId) ?: return null
+        if (info.streamType != org.schabi.newpipe.extractor.stream.StreamType.VIDEO_STREAM) return null
+        val audio = StreamSelection.pick(info, item.mediaId).audio ?: return null
+        val adaptive = if (StreamCache.playsHls(item.mediaId)) {
+            HlsMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(MediaLoadPolicy)
+                .setPlaylistParserFactory(FilteredHlsParsers { HlsChoice.keep(it, height, audio.audioTrackId, adapt = true) })
+                .createMediaSource(item.buildUpon().setUri(info.hlsUrl).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).build())
+        } else {
+            val video = adaptiveVideo(info, item, height) ?: return null
+            MergingMediaSource(true, true, video, source(audio, info.duration, item))
+        }
+        return TrimmedSource(adaptive, MemoryBudgetLoadControl.BUDGET_BYTES, MemoryBudgetLoadControl.BACK_BUFFER_MS * 1_000L)
     }
 
     private fun build(mediaItem: MediaItem): MediaSource {
@@ -1034,9 +1086,9 @@ internal class YouTubeMediaSourceFactory(context: Context, private val mainPlaye
      * manifest per stream; their single representations are lifted into one set so the
      * player can start low and switch up at segment boundaries.
      */
-    private fun adaptiveVideo(info: org.schabi.newpipe.extractor.stream.StreamInfo, mediaItem: MediaItem): MediaSource? {
+    private fun adaptiveVideo(info: org.schabi.newpipe.extractor.stream.StreamInfo, mediaItem: MediaItem, ceiling: Int = Int.MAX_VALUE): MediaSource? {
         val durationSec = info.duration.takeIf { it > 0 } ?: return null
-        val manifests = StreamSelection.autoLadder(info).mapNotNull { stream ->
+        val manifests = StreamSelection.autoLadder(info).filter { StreamSelection.side(it) <= ceiling }.mapNotNull { stream ->
             runCatching {
                 val xml = manifestXml(stream, durationSec) ?: return@mapNotNull null
                 DashManifestParser().parse(Uri.parse(stream.content), ByteArrayInputStream(xml.toByteArray()))

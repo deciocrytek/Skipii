@@ -75,7 +75,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -525,7 +524,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         }
         // Shortly after the app opens (its own pages load first), then every 1.5 s for good.
         scope.launch { delay(3_000); while (isActive) { if (ShortsSetting.enabled) fillBank(); delay(1_500) } }
-        // Switching off Wi-Fi or reconnecting clears bot-check/offline blocks and retries automatically.
+        // A new network can recover transport failures.
         scope.launch {
             Net.networkUps.drop(1).collectLatest {
                 delay(ShortsNetworkSettleMs)
@@ -891,9 +890,6 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     /** The pager moved to [page]. The short left behind rewinds, ready to play again. */
     fun select(page: Int) {
         if (page == index) return
-        val oldId = items.getOrNull(index)?.id
-        // If the Short being left behind was waiting on a bot-check retry, cancel it immediately.
-        if (oldId != null && oldId in BotCheck.waiting.value) detailJobs.remove(oldId)?.cancel()
         watchReporter.finish(currentPositionMs())
         assigned[index]?.exo?.let { it.playWhenReady = false; it.setSeekParameters(SeekParameters.EXACT); it.seekTo(0) }
         scrub = null
@@ -929,7 +925,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         detailsLoadingFor = id
         detailJobs[id] = scope.launch {
             runCatching {
-                val d = YouTube.details(id, wait = false)
+                val d = YouTube.details(id)
                 val info = StreamCache.get(id)
                 val target = qualityHeight
                 val tracks = info?.let { withContext(Dispatchers.IO) { ShortsBank.tracks(it, target) } }
@@ -970,9 +966,9 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         qualityJob = scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val info = StreamCache.get(id) ?: BotCheck.withoutWaiting(id) { StreamCache.getOrLoad(id) }
+                    val info = StreamCache.get(id) ?: StreamCache.getOrLoad(id)
                     val tracks = ShortsBank.tracks(info, height) ?: error("no streams for ${height ?: "Auto"}")
-                    val d = YouTube.details(id, wait = false)
+                    val d = YouTube.details(id)
                     tracks to d
                 }
             }.onSuccess { (tracks, d) ->
@@ -1334,11 +1330,11 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
             try {
                 val (tracks, d) = withContext(Dispatchers.IO) {
                     val info = StreamCache.direct(target.id, strict = true) {
-                        BotCheck.withoutWaiting(target.id, allowPartial = false) { StreamCache.getOrLoad(target.id) }
+                        StreamCache.getOrLoad(target.id)
                     }
                     val t = ShortsBank.tracks(info, wantedHeight) ?: error("no playable streams")
                     val det = details[target.id]?.takeIf { target.id !in stubIds }
-                        ?: YouTube.details(target.id, wait = false, allowPartial = false)
+                        ?: YouTube.details(target.id)
                     t to det
                 }
                 bankBotStrikes = 0
@@ -1391,7 +1387,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         detailJobs[id] = scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val d = StreamCache.direct(id, strict = false) { YouTube.liveDetails(id, wait = false, shortWait = isCurrent, allowPartial = false) }
+                    val d = StreamCache.direct(id, strict = false) { YouTube.liveDetails(id, shortWait = isCurrent) }
                     val info = StreamCache.get(id)
                     val tracks = info?.let { ShortsBank.tracks(it, target) }
                     d to tracks
@@ -1435,7 +1431,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** Retries a failed Short with fresh links and freshly minted visitor ids. */
+    /** Explicit retry from the error panel. */
     fun retryShort(id: String) {
         detailJobs.remove(id)?.cancel()
         failed.remove(id)
@@ -1443,8 +1439,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         failedRetryOnNetwork.remove(id)
         details.remove(id)
         preparedTracks.keys.removeAll { it.first == id }
-        StreamCache.invalidate(id)
-        PlayerFallback.clearVisitors()
+        StreamCache.retryByUser(id)
         prefetchCooldownUntil = 0L
         pool.forEach { p -> if (p.id == id && p.prepared) p.unprepare() }
         poke()
@@ -2413,13 +2408,7 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
                 Column(Modifier.align(Alignment.Center).padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.shorts_cant_play_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(6.dp))
-                    if (reason == PlaybackFailure.Bot) {
-                        Text(stringResource(R.string.player_error_bot_check), color = Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(4.dp))
-                        Text(stringResource(YouTube.botCheckHintRes()), color = Ink.copy(alpha = 0.8f), fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
-                    } else {
-                        Text(failure, color = Ink.copy(alpha = 0.8f), fontSize = 13.5.sp, textAlign = TextAlign.Center)
-                    }
+                    Text(failure, color = Ink.copy(alpha = 0.8f), fontSize = 13.5.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(14.dp))
                     androidx.compose.foundation.layout.FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -2438,13 +2427,6 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
             }
             onScreen && shorts.buffering -> Column(Modifier.align(Alignment.Center).padding(horizontal = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = Ink, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
-                if (item.id in BotCheck.waiting.collectAsState().value) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        stringResource(R.string.video_bot_check_waiting),
-                        color = Ink.copy(alpha = 0.85f), fontSize = 13.sp, textAlign = TextAlign.Center,
-                    )
-                }
             }
         }
         val pausedAlpha by animateFloatAsState(if (onScreen && shorts.userPaused) 1f else 0f, tween(160), label = "shortPaused")
