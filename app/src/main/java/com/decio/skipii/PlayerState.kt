@@ -297,6 +297,7 @@ class PlayerState(private val scope: CoroutineScope) {
     }
 
     fun open(item: VideoItem, expand: Boolean = true, startAtMs: Long? = null) {
+        leaveShortsIfAside()
         if (expand) expanded = true
         if (current?.id == item.id && error == null) {
             if (startAtMs != null) {
@@ -408,6 +409,7 @@ class PlayerState(private val scope: CoroutineScope) {
                 YouTube.refreshDownload(item.id)?.let { fresh ->
                     details = fresh
                     captions.useTracks(fresh.captions, item.id)
+                    if (Account.signedIn && accountState == null && current?.id == item.id) loadAccountState(item.id)
                 }
             }
         }
@@ -462,12 +464,30 @@ class PlayerState(private val scope: CoroutineScope) {
         }
     }
 
+    private var accountStateJob: Job? = null
+    private var accountStateFor: String? = null
+
     private fun loadAccountState(id: String) {
         if (!Account.signedIn) return
-        scope.launch {
-            runCatching { InnerTube.videoState(id) }
-                .onSuccess { if (current?.id == id) { accountState = it; originalLike = it.like } }
-                .onFailure { AppLog.w(TAG, "account state for $id", it) }
+        if (accountStateJob?.isActive == true && accountStateFor == id) return
+        accountStateJob?.cancel()
+        accountStateFor = id
+        accountStateJob = scope.launch {
+            suspend fun fetch() = runCatching { InnerTube.videoState(id) }
+            val first = fetch()
+            val result = if (first.isFailure) {
+                val err = first.exceptionOrNull()
+                if (err is CancellationException) throw err
+                AppLog.w(TAG, "account state for $id", err)
+                if (current?.id == id && Downloads.online) {
+                    delay(1_500)
+                    fetch().onFailure { retryErr ->
+                        if (retryErr is CancellationException) throw retryErr
+                        AppLog.w(TAG, "account state retry for $id", retryErr)
+                    }
+                } else first
+            } else first
+            result.onSuccess { if (current?.id == id) { accountState = it; originalLike = it.like } }
         }
     }
 
@@ -517,6 +537,7 @@ class PlayerState(private val scope: CoroutineScope) {
      * becomes the queue, replacing what was queued.
      */
     fun playAll(items: List<VideoItem>, shuffle: Boolean = false) {
+        leaveShortsIfAside()
         val list = (if (shuffle) items.shuffled() else items).distinctBy { it.id }
         val first = list.firstOrNull() ?: return
         pendingList = first.id to list.drop(1)
@@ -966,6 +987,7 @@ class PlayerState(private val scope: CoroutineScope) {
 
     private fun retryAfterNetwork() {
         val item = current ?: return
+        if (Account.signedIn && accountState == null) loadAccountState(item.id)
         if (error == null || !retryOnNetwork) return
         if (wantBackground || wantAside) { networkCameBack = true; return }
         networkCameBack = false
@@ -1144,6 +1166,15 @@ class PlayerState(private val scope: CoroutineScope) {
      * now applied on every connect too.
      */
     private var wantBackground = false
+
+    /** Leaves the Shorts tab when the main player starts a video from a channel/playlist opened over Shorts. */
+    var onLeaveShorts: (() -> Unit)? = null
+
+    private fun leaveShortsIfAside() {
+        if (!wantAside) return
+        setVideoAside(false)
+        onLeaveShorts?.invoke()
+    }
 
     /**
      * The Shorts tab is open: the paused video gives its decoder back (Shorts keeps four of

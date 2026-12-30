@@ -35,6 +35,10 @@ class HomeFeedProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        // ContentProviders are published before Application.onCreate() runs: wait for People/Account/stores to finish init.
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runCatching { SkipiiApplication.ready.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        }
         return when (method) {
             METHOD_STATUS -> statusBundle()
             METHOD_HOME -> loadHomeBundle(extras)

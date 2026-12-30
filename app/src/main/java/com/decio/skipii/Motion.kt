@@ -132,13 +132,14 @@ const val FocusToneAlpha = 0.16f
 
 /**
  * Moves focus to this requester once it's attached (a list's first card arrives a frame or two after its data):
- * tries for up to [frames] frames, then leaves focus where it is.
+ * tries for up to [frames] frames, returning true if focus landed, else false.
  */
-suspend fun FocusRequester.focusWhenReady(frames: Int = 30) {
+suspend fun FocusRequester.focusWhenReady(frames: Int = 30): Boolean {
     repeat(frames) {
         withFrameNanos { }
         // Compose 1.7 throws while the requester isn't attached to anything yet.
         val done = try { requestFocus(); true } catch (_: IllegalStateException) { false }
-        if (done) return
+        if (done) return true
     }
+    return false
 }

@@ -211,6 +211,7 @@ class CommentsState(private val scope: CoroutineScope) {
                     next = page.next
                     sorts = page.sorts
                     newest = page.sorts.firstOrNull { it.selected }?.newest == true
+                    CommentPosting.absorb(id, page.posting)
                     arrived(page.comments)
                     if (page.chapters.isNotEmpty()) onChapters?.invoke(id, page.chapters)
                     onLiveChat?.invoke(id, page.liveChat, page.watching)
@@ -237,6 +238,7 @@ class CommentsState(private val scope: CoroutineScope) {
                     val seen = comments.mapTo(HashSet()) { it.id }
                     comments = comments + more.comments.filter { seen.add(it.id) }
                     next = more.next
+                    CommentPosting.absorb(id, more.posting)
                     arrived(more.comments)
                 }
                 .onFailure {
@@ -271,6 +273,7 @@ class CommentsState(private val scope: CoroutineScope) {
                     next = page.next
                     replies.clear(); repliesLoading.clear()
                     if (page.sorts.isNotEmpty()) sorts = page.sorts
+                    CommentPosting.absorb(id, page.posting)
                     arrived(page.comments)
                 }
                 .onFailure {
@@ -291,7 +294,7 @@ class CommentsState(private val scope: CoroutineScope) {
         repliesLoading[comment.id] = true
         scope.launch {
             runCatching { CommentFeed.more(page) }
-                .onSuccess { if (videoId == id) { replies[comment.id] = it.comments; arrived(it.comments) } }
+                .onSuccess { if (videoId == id) { replies[comment.id] = it.comments; CommentPosting.absorb(id, it.posting); arrived(it.comments) } }
             repliesLoading.remove(comment.id)
         }
     }

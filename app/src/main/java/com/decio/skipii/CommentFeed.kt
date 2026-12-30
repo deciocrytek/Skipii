@@ -43,9 +43,12 @@ object CommentFeed {
     }
 
     /** Another person is using Skipii (People.switchTo): pages read with the last one's account are dropped. */
-    fun forget() = synchronized(ahead) {
-        ahead.values.forEach { it.page.cancel() }
-        ahead.clear()
+    fun forget() {
+        synchronized(ahead) {
+            ahead.values.forEach { it.page.cancel() }
+            ahead.clear()
+        }
+        CommentPosting.clear()
     }
 
     suspend fun first(videoId: String): CommentsPage {
@@ -142,7 +145,7 @@ object CommentFeed {
         }
         // Pages can overlap at the boundary; ids stay unique for the list keys.
         val unique = comments.distinctBy { it.id }
-        return CommentsPage(unique, total, disabled = false, next = next, sorts = sorts)
+        return CommentsPage(unique, total, disabled = false, next = next, sorts = sorts, posting = CommentPosting.parsePage(page))
     }
 
     /**

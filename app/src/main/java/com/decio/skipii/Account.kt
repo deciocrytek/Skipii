@@ -843,12 +843,15 @@ object InnerTube {
 
     suspend fun channels(): List<ChannelRef> = withContext(Dispatchers.IO) {
         val out = LinkedHashMap<String, ChannelRef>()
-        post("browse", JSONObject().put("browseId", "FEchannels")).walk { key, obj ->
-            if (key == "channelRenderer" || key == "gridChannelRenderer") {
-                val id = obj.optString("channelId").ifBlank { return@walk }
-                out.getOrPut(id) {
-                    ChannelRef(id, obj.text("title") ?: "", obj.thumbnails()?.lastOrNull()?.let(::absoluteUrl))
-                }
+        var page: JSONObject? = post("browse", JSONObject().put("browseId", "FEchannels"))
+        var pages = 0
+        while (page != null) {
+            val (channels, next) = parseSubscriptions(page)
+            channels.forEach { out.putIfAbsent(it.ref.id, it.ref) }
+            if (next == null || ++pages >= 50) break
+            page = runCatching { post("browse", JSONObject().put("continuation", next)) }.getOrElse {
+                AppLog.w("Skipii", "channels: page ${pages + 1} failed (${it.message})")
+                null
             }
         }
         out.values.toList()
@@ -918,7 +921,8 @@ object InnerTube {
 
     /**
      * Parses `complete/search` JSON (or JSONP / XSSI-prefixed): `[query, [[text, type, subtypes?, meta?], ...], ...]`.
-     * Personalized history items carry type 35, subtype 131/143, or a delete URL (`meta.du`).
+     * Personalized history items carry type 35 or a delete URL (`meta.du`). Subtype 131/143 also appear on
+     * ordinary YouTube suggestions and must not be treated as past searches on their own.
      */
     internal fun parseCompleteSearch(raw: String): SearchSuggestResult {
         var text = raw.trim()
@@ -941,13 +945,8 @@ object InnerTube {
             if (rawQuery.isEmpty()) continue
             val key = rawQuery.lowercase()
             val type = arr?.optInt(1, 0) ?: 0
-            val subtypes = arr?.optJSONArray(2)
-            val hasHistorySubtype = subtypes != null && (0 until subtypes.length()).any {
-                val code = subtypes.optInt(it, -1)
-                code == 131 || code == 143
-            }
             val deleteUrl = arr?.optJSONObject(3)?.optString("du")?.ifBlank { null }
-            if (type == 35 || hasHistorySubtype || deleteUrl != null) {
+            if (type == 35 || deleteUrl != null) {
                 if (seenHistory.add(key)) history += RemoteSearchEntry(rawQuery, deleteUrl)
             } else {
                 if (seenSuggest.add(key)) suggestions += rawQuery
@@ -1351,6 +1350,7 @@ object InnerTube {
         val action = if (add) JSONObject().put("action", "ACTION_ADD_VIDEO").put("addedVideoId", videoId)
         else JSONObject().put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID").put("removedVideoId", videoId)
         post("browse/edit_playlist", JSONObject().put("playlistId", playlistId).put("actions", JSONArray().put(action)), jar = jar)
+        if (playlistId == "WL" && jar === Account.jar) Downloads.onWatchLaterChanged()
         Unit
     }
 

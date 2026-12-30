@@ -225,6 +225,7 @@ class SessionSaver : Player.Listener {
 class ResumeSaver(private val player: Player) : Player.Listener {
     private val handler = Handler(Looper.getMainLooper())
     private var lastId: String? = null
+    private var lastDuration = 0L
     private val tick = object : Runnable {
         override fun run() {
             if (player.isCurrentMediaItemLive) liveSeconds += 5
@@ -236,10 +237,20 @@ class ResumeSaver(private val player: Player) : Player.Listener {
     /** Seconds of a live stream played, counted by the 5 s tick: a minute marks it watched (it has no end). */
     private var liveSeconds = 0
 
+    private fun recordCurrentDuration() {
+        val id = player.currentMediaItem?.mediaId ?: return
+        if (lastId != id) {
+            liveSeconds = 0
+            lastDuration = 0L
+            lastId = id
+        }
+        val duration = player.duration
+        if (duration > 0 && duration != C.TIME_UNSET) lastDuration = duration
+    }
+
     fun saveNow() {
         val id = player.currentMediaItem?.mediaId ?: return
-        if (lastId != id) liveSeconds = 0
-        lastId = id
+        recordCurrentDuration()
         // A live stream's spot is in a window that moves with the stream: nothing to come back to (Live.kt).
         if (player.isCurrentMediaItemLive || StreamCache.isLive(id)) {
             if (liveSeconds >= 60) WatchedStore.mark(id)
@@ -279,17 +290,50 @@ class ResumeSaver(private val player: Player) : Player.Listener {
         // Leaving a video (auto-advance, skip): record where the old one ended.
         val oldId = oldPosition.mediaItem?.mediaId
         if (oldId != null && oldId != newPosition.mediaItem?.mediaId) {
-            val duration = player.duration.takeIf { lastId == oldId && !StreamCache.isLive(oldId) } ?: 0L
+            val timeline = player.currentTimeline
+            val windowDuration = if (oldPosition.mediaItemIndex in 0 until timeline.windowCount) {
+                val window = timeline.getWindow(oldPosition.mediaItemIndex, androidx.media3.common.Timeline.Window())
+                window.durationMs.takeIf { window.mediaItem.mediaId == oldId }
+            } else null
+            val duration = resolveDiscontinuityDuration(
+                oldId = oldId,
+                lastId = lastId,
+                lastDuration = lastDuration,
+                oldItemDurationMs = oldPosition.mediaItem?.mediaMetadata?.durationMs,
+                timelineWindowDurationMs = windowDuration,
+            )
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) { ResumeStore.save(oldId, Long.MAX_VALUE, Long.MAX_VALUE); WatchedStore.mark(oldId) }
             else if (duration > 0) {
                 ResumeStore.save(oldId, oldPosition.positionMs, duration)
                 if (oldPosition.positionMs >= duration * WatchedStore.Share) WatchedStore.mark(oldId)
             }
+            recordCurrentDuration()
         } else saveNow()
     }
 
     override fun onPlaybackStateChanged(state: Int) {
+        if (state == Player.STATE_READY) recordCurrentDuration()
         if (state == Player.STATE_ENDED) player.currentMediaItem?.mediaId?.let { ResumeStore.save(it, Long.MAX_VALUE, Long.MAX_VALUE); WatchedStore.mark(it) }
+    }
+
+    companion object {
+        /**
+         * Duration of the video being left on an item transition. `player.duration` already reflects the NEW
+         * item by the time `onPositionDiscontinuity` fires, so we never read it for [oldId].
+         */
+        internal fun resolveDiscontinuityDuration(
+            oldId: String,
+            lastId: String?,
+            lastDuration: Long,
+            oldItemDurationMs: Long?,
+            timelineWindowDurationMs: Long?,
+        ): Long {
+            if (StreamCache.isLive(oldId)) return 0L
+            if (lastId == oldId && lastDuration > 0L && lastDuration != C.TIME_UNSET) return lastDuration
+            if (timelineWindowDurationMs != null && timelineWindowDurationMs > 0L && timelineWindowDurationMs != C.TIME_UNSET) return timelineWindowDurationMs
+            if (oldItemDurationMs != null && oldItemDurationMs > 0L && oldItemDurationMs != C.TIME_UNSET) return oldItemDurationMs
+            return 0L
+        }
     }
 }
 

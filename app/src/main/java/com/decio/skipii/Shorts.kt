@@ -316,6 +316,15 @@ internal fun shortsBotCheckBackoffMs(strikes: Int): Long = when {
     else -> 600_000L
 }
 
+/** Exponential pause for Shorts like/subscribe lookups after failures so the 150 ms loop doesn't hammer YouTube. */
+internal fun shortsAccountBackoffMs(strikes: Int): Long = when {
+    strikes <= 0 -> 0L
+    strikes == 1 -> 15_000L
+    strikes == 2 -> 30_000L
+    strikes == 3 -> 60_000L
+    else -> 300_000L
+}
+
 internal fun isBotCheckOrRateLimit(t: Throwable): Boolean =
     generateSequence(t) { it.cause.takeIf { c -> c !== it } }.any {
         it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException ||
@@ -447,6 +456,9 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     // ── Account (signed in) ──
     val accountStates = mutableStateMapOf<String, VideoAccountState>()
     private val accountAsked = HashSet<String>()
+    private var accountRetryAfter = 0L
+    private var accountFailStrikes = 0
+    private val accountFailedAt = HashMap<String, Long>()
     private val watchReporter = ShortsWatchReporter(scope)
     /** Short notes ("Sign in to like Shorts."), shown by the app shell. */
     var onMessage: (String) -> Unit = {}
@@ -537,6 +549,9 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         bankCooldownUntil = 0L
         bankBotStrikes = 0
         prefetchCooldownUntil = 0L
+        accountRetryAfter = 0L
+        accountFailStrikes = 0
+        accountFailedAt.clear()
         bankFailed.clear()
         val retryIds = failedRetryOnNetwork.toList()
         failedRetryOnNetwork.clear()
@@ -607,6 +622,9 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         preparedTracks.clear()
         accountStates.clear()
         accountAsked.clear()
+        accountRetryAfter = 0L
+        accountFailStrikes = 0
+        accountFailedAt.clear()
         captions.clear()
         captionsFor = null
         commentsFor = null
@@ -653,6 +671,9 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         bankCooldownUntil = 0L
         bankBotStrikes = 0
         prefetchCooldownUntil = 0L
+        accountRetryAfter = 0L
+        accountFailStrikes = 0
+        accountFailedAt.clear()
         networkCameBack = false
         preparedTracks.clear()
         captions.clear()
@@ -1170,7 +1191,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
         val now = assigned[cur]
         if (now != null && !now.prepared) prepare(now, "on screen")
         now?.capMs = Long.MAX_VALUE
-        pool.forEach { it.exo.playWhenReady = it === now && foreground && !userPaused && !covered && scrub == null }
+        pool.forEach { it.exo.playWhenReady = it === now && !failed.containsKey(curId) && foreground && !userPaused && !covered && scrub == null }
         // Start preparing the next Short as soon as the current one has rendered its first frame
         // (no 1-second playback delay blocking fast swipes). Banked Shorts sit on disk and ready
         // immediately; unbanked ones start as soon as the current Short has a short safety lead.
@@ -1376,7 +1397,7 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
 
     private fun want(id: String) {
         val target = qualityHeight
-        val hasUsableSource = bankEntryMatches(id) != null || preparedTracks.containsKey(id to target)
+        val hasUsableSource = bankEntryMatches(id) != null || preparedTracks.containsKey(id to target) || pool.any { it.id == id && it.prepared }
         if (details.containsKey(id) && hasUsableSource) return
         if (failed.containsKey(id) || detailJobs[id]?.isActive == true) return
         val isCurrent = current?.id == id
@@ -1553,16 +1574,34 @@ class ShortsState(context: Context, private val scope: CoroutineScope) {
     // ── Account ──
 
     private fun accountFor(id: String) {
-        if (!Account.signedIn || !accountAsked.add(id)) return
+        if (!Account.signedIn || !Downloads.online) return
+        val now = SystemClock.elapsedRealtime()
+        if (now < accountRetryAfter || now < (accountFailedAt[id] ?: 0L)) return
+        if (!accountAsked.add(id)) return
         scope.launch {
             runCatching { InnerTube.videoState(id) }
                 // A like (or subscribe) made before this answer came wins over it.
                 .onSuccess { got ->
+                    accountFailStrikes = 0
+                    accountRetryAfter = 0L
+                    accountFailedAt.remove(id)
                     val local = accountStates[id]
                     accountStates[id] = if (local == null) got
                     else got.copy(like = local.like, subscribed = local.subscribed ?: got.subscribed)
                 }
-                .onFailure { if (it !is CancellationException) { AppLog.w(TAG, "shorts: account state for $id", it); accountAsked.remove(id) } }
+                .onFailure {
+                    if (it !is CancellationException) {
+                        AppLog.w(TAG, "shorts: account state for $id", it)
+                        val failedAt = SystemClock.elapsedRealtime()
+                        accountFailStrikes++
+                        val wait = shortsAccountBackoffMs(accountFailStrikes)
+                        accountFailedAt[id] = failedAt + wait
+                        if (!Downloads.online || it is YouTubeRefusedException || it is java.io.IOException) {
+                            accountRetryAfter = maxOf(accountRetryAfter, failedAt + wait)
+                        }
+                        accountAsked.remove(id)
+                    }
+                }
         }
     }
 

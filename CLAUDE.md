@@ -1458,6 +1458,24 @@ motion standard) and the approved mockup `docs/design/mockup.html` (open in a br
   from History", Clear all, each with Undo. Signed in, History stays the account's own (not merged). A guest still sees none (their files
   are wiped). Shorts aren't in it. `ListSearchField`: a physical Enter finishes on key RELEASE; clearing focus on the press put it on
   Back, which the release pressed. Tested by `PhoneHistoryTest`; verified on skipii_qa (release + debug), YouTube playing.
+- 0.6.36 audit medium bug fixes (2026-12-29): fixed all 17 medium bugs from the slop audit.
+  `Resume.kt` (`ResumeSaver.resolveDiscontinuityDuration`): tracks `lastDuration` / timeline window / metadata instead of
+  reading `player.duration` of the newly skipped-to video. `Downloads.kt`: transient network / Wi-Fi drops requeue and
+  return `Result.retry()` (`isTransientNetworkError`) instead of marking Failed; `skippedAuto` + `WatchedStore` prevent
+  re-downloading removed or watched Watch later / queue videos; `onWatchLaterChanged()` + 2 h periodic WorkManager job +
+  `Feeds.playlistFeed("WL")` + `SkipiiApplication` post-Account init keep Watch later synced; `choices` / `pickVideo` /
+  `download` use `StreamSelection.side` so vertical videos offer 720p/1080p. `Shorts.kt`: `want()` respects already-prepared
+  players in `pool` and `playWhenReady` clears on `failed`; `accountFor()` checks `Downloads.online` and applies exponential
+  backoff (`shortsAccountBackoffMs`). `CommentFeed.kt` / `CommentPosting.kt` / `Comments.kt`: `CommentFeed.parsePage` passes
+  toolbar like/reply params into `CommentPosting.absorb()` for replies, Newest sort, and deep pages. `PlayerState.kt` /
+  `MainActivity.kt`: `open()` / `playAll()` leave Shorts via `onLeaveShorts` (clearing `resumeMain` and video-aside);
+  `loadAccountState()` retries once and `retryAfterNetwork()` / download refresh reload missing `accountState`.
+  `VideoView.kt`: `Scrubber` uses `rememberUpdatedState(durationMs)` (keyed on `enabled` only) and `VideoContent` pauses its
+  2 s hide timer while `scrubPreview != null`. `Account.kt`: `parseCompleteSearch` requires `type == 35 || deleteUrl != null`
+  (no subtype 131/143 false history); `channels()` paginates all `FEchannels` pages via `parseSubscriptions`.
+  `Tv.kt` / `Motion.kt`: `closePanel()` returns Quality/Audio focus to `More` with `playFocus` fallback; `swallowOkUp` in
+  `onPreviewKeyEvent` stops hidden-controls OK release from toggling play back. `SkipiiApplication.kt` / `HomeFeedProvider.kt`:
+  `SkipiiApplication.ready` latch ensures cold-start Launchii calls wait for `People`/`Account` init. Tested by `AuditMediumBugsTest`.
   NOT verified: signed in (no account there), TV.
 - Themes = Ledgii's (2026-10-05): Wallpaper (default on 12+), Cream Rose, Erica, Lilac Air, Jai,
   Pumpkin, Moonstone, Iris, Harbor + System/Light/Dark, picked in the account sheet's Appearance

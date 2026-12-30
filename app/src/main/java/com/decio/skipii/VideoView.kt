@@ -197,8 +197,10 @@ fun VideoContent(
     var drop by remember { mutableStateOf<DropKind?>(null) }
     /** The page the settings card opens on: its own rows, or (from the chapter name, #46) the chapter list. */
     var dropPage by remember { mutableStateOf<DropKind?>(null) }
-    LaunchedEffect(controlsVisible, state.isPlaying, touchedAt, drop) {
-        if (controlsVisible && state.isPlaying && drop == null) {
+    var scrubPreview by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(controlsVisible, interactive) { if (!controlsVisible || !interactive) scrubPreview = null }
+    LaunchedEffect(controlsVisible, state.isPlaying, touchedAt, drop, scrubPreview != null) {
+        if (controlsVisible && state.isPlaying && drop == null && scrubPreview == null) {
             delay(Motion.ControlsHideMs)
             controlsVisible = false
         }
@@ -608,7 +610,6 @@ fun VideoContent(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .padding(start = 14.dp, end = 8.dp, bottom = if (fullscreen) 6.dp else 14.dp),
                 ) {
-                    var scrubPreview by remember { mutableStateOf<Long?>(null) }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (state.isLive) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                             // LIVE (red at the edge, tap = go live), then how far behind and, scrubbing, when that aired.
@@ -670,6 +671,7 @@ fun VideoContent(
                             enabled = enabled,
                             onPreview = { scrubPreview = it; touched() },
                             onSeek = { scrubPreview = null; state.seekTo(it); touched() },
+                            onCancel = { scrubPreview = null; touched() },
                             // As the portrait playback head draws it.
                             track = Color.White.copy(alpha = 0.32f),
                             buffered = Color.White.copy(alpha = 0.45f),
@@ -2356,8 +2358,19 @@ private fun Scrubber(
     knob: Dp = 7.dp,
     knobDragging: Dp = 9.dp,
     chapters: List<Long> = emptyList(),
+    onCancel: () -> Unit = {},
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val latestDurationMs by androidx.compose.runtime.rememberUpdatedState(durationMs)
+    val latestOnPreview by androidx.compose.runtime.rememberUpdatedState(onPreview)
+    val latestOnSeek by androidx.compose.runtime.rememberUpdatedState(onSeek)
+    val latestOnCancel by androidx.compose.runtime.rememberUpdatedState(onCancel)
+    LaunchedEffect(enabled) {
+        if (!enabled && dragFraction != null) {
+            dragFraction = null
+            latestOnCancel()
+        }
+    }
     val duration = durationMs.coerceAtLeast(1L)
     val playedFraction = dragFraction ?: (positionMs.toFloat() / duration).coerceIn(0f, 1f)
     val bufferedFraction = (bufferedMs.toFloat() / duration).coerceIn(0f, 1f)
@@ -2368,26 +2381,38 @@ private fun Scrubber(
             .height(24.dp)
             // Its own layer, so the chapter gaps can be cut out of the line.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .pointerInput(enabled, durationMs) {
-                if (!enabled || durationMs <= 0) return@pointerInput
-                detectTapGestures { offset -> onSeek((offset.x / size.width * durationMs).toLong()) }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val d = latestDurationMs
+                    if (d > 0) latestOnSeek((offset.x / size.width * d).toLong())
+                }
             }
-            .pointerInput(enabled, durationMs) {
-                if (!enabled || durationMs <= 0) return@pointerInput
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        val d = latestDurationMs
+                        if (d <= 0) return@detectHorizontalDragGestures
                         dragFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                        onPreview((dragFraction!! * durationMs).toLong())
+                        latestOnPreview((dragFraction!! * d).toLong())
                     },
                     onDragEnd = {
-                        dragFraction?.let { onSeek((it * durationMs).toLong()) }
+                        val d = latestDurationMs
+                        val frac = dragFraction
                         dragFraction = null
+                        if (frac != null && d > 0) latestOnSeek((frac * d).toLong()) else latestOnCancel()
                     },
-                    onDragCancel = { dragFraction = null },
+                    onDragCancel = {
+                        dragFraction = null
+                        latestOnCancel()
+                    },
                 ) { change, _ ->
+                    val d = latestDurationMs
+                    if (d <= 0) return@detectHorizontalDragGestures
                     change.consume()
                     dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                    onPreview((dragFraction!! * durationMs).toLong())
+                    latestOnPreview((dragFraction!! * d).toLong())
                 }
             },
     ) {

@@ -188,6 +188,8 @@ data class CommentsPage(
     val liveChat: LiveChatEntry? = null,
     /** A live stream's watching count off the same page, -1 if none. */
     val watching: Long = -1,
+    /** Signed-in comment/reply/like action parameters carried on the same page ([CommentPosting]). */
+    val posting: CommentPosting.ParsedPage? = null,
 )
 
 /** Everything the app asks of YouTube goes through here. All calls are blocking-safe (IO). */

@@ -32,13 +32,27 @@ object CommentPosting {
     private val lock = Mutex()
     private const val MAX_PAGES = 8
 
-    fun forget(videoId: String) { cache.remove(videoId) }
+    fun forget(videoId: String) { synchronized(cache) { cache.remove(videoId) } }
+
+    fun clear() { synchronized(cache) { cache.clear() } }
+
+    /** Stores comment/reply/like parameters already parsed from a [CommentFeed] page (including replies & Newest sort). */
+    fun absorb(videoId: String, parsed: ParsedPage?) {
+        if (parsed == null) return
+        synchronized(cache) {
+            val vp = cache.getOrPut(videoId) { VideoParams() }
+            if (vp.createComment == null && parsed.createComment != null) vp.createComment = parsed.createComment
+            vp.reply.putAll(parsed.replyParams)
+            vp.like.putAll(parsed.likeActions)
+        }
+    }
 
     suspend fun comment(videoId: String, text: String) = withContext(Dispatchers.IO) {
-        val params = lock.withLock {
-            val vp = cache.getOrPut(videoId) { VideoParams() }
-            if (!vp.started) loadFirstPage(videoId, vp)
-            vp.createComment
+        val cached = synchronized(cache) { cache[videoId]?.createComment }
+        val params = cached ?: lock.withLock {
+            val vp = synchronized(cache) { cache.getOrPut(videoId) { VideoParams() } }
+            if (vp.createComment == null && !vp.started) loadFirstPage(videoId, vp)
+            synchronized(cache) { vp.createComment }
         } ?: throw IOException(str(R.string.comments_error_cant_post))
         checkPosted(
             InnerTube.post("comment/create_comment", JSONObject().put("commentText", text).put("createCommentParams", params)),
@@ -46,15 +60,16 @@ object CommentPosting {
     }
 
     suspend fun reply(videoId: String, threadId: String, text: String) = withContext(Dispatchers.IO) {
-        val params = lock.withLock {
-            val vp = cache.getOrPut(videoId) { VideoParams() }
-            if (!vp.started) loadFirstPage(videoId, vp)
+        val cached = synchronized(cache) { cache[videoId]?.reply?.get(threadId) }
+        val params = cached ?: lock.withLock {
+            val vp = synchronized(cache) { cache.getOrPut(videoId) { VideoParams() } }
+            if (synchronized(cache) { vp.reply[threadId] } == null && !vp.started) loadFirstPage(videoId, vp)
             var pages = 1
-            while (vp.reply[threadId] == null && vp.next != null && pages < MAX_PAGES) {
+            while (synchronized(cache) { vp.reply[threadId] } == null && vp.next != null && pages < MAX_PAGES) {
                 loadPage(vp, vp.next!!)
                 pages++
             }
-            vp.reply[threadId]
+            synchronized(cache) { vp.reply[threadId] }
         } ?: throw IOException(str(R.string.comments_error_reply_not_found))
         checkPosted(
             InnerTube.post("comment/create_comment_reply", JSONObject().put("commentText", text).put("createReplyParams", params)),
@@ -63,15 +78,17 @@ object CommentPosting {
 
     /** Likes or unlikes a comment. Looks further into the thread pages if needed. */
     suspend fun setLiked(videoId: String, commentId: String, liked: Boolean) = withContext(Dispatchers.IO) {
-        val action = lock.withLock {
-            val vp = cache.getOrPut(videoId) { VideoParams() }
-            if (!vp.started) loadFirstPage(videoId, vp)
+        val cachedPair = synchronized(cache) { cache[videoId]?.like?.get(commentId) }
+        val cachedAction = cachedPair?.let { (likeAction, unlikeAction) -> if (liked) likeAction else unlikeAction }
+        val action = cachedAction ?: lock.withLock {
+            val vp = synchronized(cache) { cache.getOrPut(videoId) { VideoParams() } }
+            if (synchronized(cache) { vp.like[commentId] } == null && !vp.started) loadFirstPage(videoId, vp)
             var pages = 1
-            while (vp.like[commentId] == null && vp.next != null && pages < MAX_PAGES) {
+            while (synchronized(cache) { vp.like[commentId] } == null && vp.next != null && pages < MAX_PAGES) {
                 loadPage(vp, vp.next!!)
                 pages++
             }
-            val (likeAction, unlikeAction) = vp.like[commentId] ?: (null to null)
+            val (likeAction, unlikeAction) = synchronized(cache) { vp.like[commentId] } ?: (null to null)
             if (liked) likeAction else unlikeAction
         } ?: throw IOException(str(R.string.comments_error_like_not_found))
         InnerTube.post("comment/perform_comment_action", JSONObject().put("actions", JSONArray().put(action)))
@@ -79,7 +96,6 @@ object CommentPosting {
     }
 
     private fun loadFirstPage(videoId: String, vp: VideoParams) {
-        vp.started = true
         val next = InnerTube.post("next", JSONObject().put("videoId", videoId))
         var token: String? = null
         next.forEachObject { obj ->
@@ -88,17 +104,20 @@ object CommentPosting {
             }
         }
         token?.let { loadPage(vp, it) }
+        vp.started = true
     }
 
     private fun loadPage(vp: VideoParams, token: String) {
         val parsed = parsePage(InnerTube.post("next", JSONObject().put("continuation", token)))
-        if (vp.createComment == null) vp.createComment = parsed.createComment
-        vp.reply.putAll(parsed.replyParams)
-        vp.like.putAll(parsed.likeActions)
+        synchronized(cache) {
+            if (vp.createComment == null) vp.createComment = parsed.createComment
+            vp.reply.putAll(parsed.replyParams)
+            vp.like.putAll(parsed.likeActions)
+        }
         vp.next = parsed.next
     }
 
-    internal class ParsedPage(
+    class ParsedPage(
         val createComment: String?,
         val replyParams: Map<String, String>,
         /** Every thread id whose toolbar entity was found (reply params present only signed in). */
@@ -120,9 +139,14 @@ object CommentPosting {
         val toolbars = HashSet<String>()
         val likes = HashMap<String, Pair<String?, String?>>()
         page.walk { key, obj ->
-            if (key == "commentViewModel" && obj.has("commentId")) {
-                val id = obj.optString("commentId")
-                val toolbar = entities[obj.optString("toolbarSurfaceKey")] ?: return@walk
+            if (key == "commentViewModel") {
+                val id = obj.optString("commentId").ifBlank {
+                    entities[obj.optString("commentKey")]?.optJSONObject("commentEntityPayload")
+                        ?.optJSONObject("properties")?.optString("commentId").orEmpty()
+                }
+                if (id.isEmpty()) return@walk
+                val toolbarPayload = entities[obj.optString("toolbarSurfaceKey")] ?: return@walk
+                val toolbar = toolbarPayload.optJSONObject("engagementToolbarSurfaceEntityPayload") ?: toolbarPayload
                 toolbars += id
                 toolbar.collectStrings("createReplyParams").firstOrNull()?.let { replies[id] = it }
                 // Signed in, likeCommand/unlikeCommand carry performCommentActionEndpoint.action.

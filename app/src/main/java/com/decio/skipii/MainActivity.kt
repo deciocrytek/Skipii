@@ -644,6 +644,12 @@ fun SkipiiApp() {
         StatusBarOverVideo.shorts = tab == Tab.Shorts && openChannel == null
         shorts.onMessage = { player.actionMessage = it }
         shorts.mainBusy = { player.isBuffering }
+        player.onLeaveShorts = {
+            if (tab == Tab.Shorts) {
+                resumeMain = false
+                tab = shortsFrom
+            }
+        }
     }
 
     // Taps, back and opening a video set `expanded`; this turns that into the morph.

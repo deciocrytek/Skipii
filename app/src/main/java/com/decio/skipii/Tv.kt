@@ -134,9 +134,12 @@ fun TvPlayer(state: PlayerState, onClose: () -> Unit, onOpen: (VideoItem) -> Uni
     val panelKeys = remember { TvPanel.entries.associateWith { FocusRequester() } }
     // Where focus goes once the controls are composed (they aren't while hidden, so nothing hidden can hold it).
     var focusNext by remember { mutableStateOf<FocusRequester?>(rootFocus) }
+    // When OK down with controls hidden reveals and focuses the play button, swallow its matching KeyUp so
+    // TvPlayKey's combinedClickable doesn't toggle playback right back on release.
+    var swallowOkUp by remember { mutableStateOf(false) }
     LaunchedEffect(focusNext, shown) {
         val target = focusNext ?: return@LaunchedEffect
-        target.focusWhenReady()
+        if (!target.focusWhenReady() && target !== playFocus && shown) playFocus.focusWhenReady()
         focusNext = null
     }
     fun reveal(target: FocusRequester) { shown = true; touched(); focusNext = target }
@@ -167,7 +170,15 @@ fun TvPlayer(state: PlayerState, onClose: () -> Unit, onOpen: (VideoItem) -> Uni
         scrubMs = (base + side * step).coerceIn(0L, state.durationMs)
         scrubPresses++
     }
-    fun closePanel() { val was = panel; panel = null; focusNext = was?.let(panelKeys::get) ?: playFocus }
+    fun closePanel() {
+        val was = panel
+        panel = null
+        focusNext = when (was) {
+            TvPanel.Quality, TvPanel.Audio -> panelKeys.getValue(TvPanel.More)
+            null -> playFocus
+            else -> panelKeys[was] ?: playFocus
+        }
+    }
 
     BackHandler {
         when {
@@ -184,13 +195,31 @@ fun TvPlayer(state: PlayerState, onClose: () -> Unit, onOpen: (VideoItem) -> Uni
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .onPreviewKeyEvent { touched(); false }
+            .onPreviewKeyEvent { event ->
+                touched()
+                if (swallowOkUp) {
+                    if (event.isOk()) {
+                        if (event.type == KeyEventType.KeyUp) swallowOkUp = false
+                        return@onPreviewKeyEvent true
+                    }
+                    swallowOkUp = false
+                }
+                false
+            }
             // The remote stays in the player: the page under it is still composed, and focus walked off the last key into it.
             .trapFocus()
             .focusRequester(rootFocus)
             .focusable()
             // Only reached with the controls hidden (or nothing else taking the key): the root holds focus then.
-            .onKeyEvent { event -> if (shown) false else hiddenKey(event, state, onScrub = { side, held -> reveal(trackFocus); scrubStep(side, held) }, onShow = { reveal(playFocus) }) },
+            .onKeyEvent { event ->
+                if (shown) false else hiddenKey(
+                    event,
+                    state,
+                    onScrub = { side, held -> reveal(trackFocus); scrubStep(side, held) },
+                    onShow = { reveal(playFocus) },
+                    onHiddenOk = { swallowOkUp = true },
+                )
+            },
     ) {
         Box(Modifier.fillMaxSize().aspectFit(state.videoAspect)) {
             Thumbnail(state.current?.thumbnail, Modifier.fillMaxSize(), radius = 0)
@@ -254,7 +283,13 @@ private enum class TvPanel { Speed, Quality, Audio, Captions, Chapters, More }
 private fun KeyEvent.isOk() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 
 /** A key with the controls hidden; true if it was used. */
-private fun hiddenKey(event: KeyEvent, state: PlayerState, onScrub: (side: Int, held: Boolean) -> Unit, onShow: () -> Unit): Boolean {
+private fun hiddenKey(
+    event: KeyEvent,
+    state: PlayerState,
+    onScrub: (side: Int, held: Boolean) -> Unit,
+    onShow: () -> Unit,
+    onHiddenOk: () -> Unit = {},
+): Boolean {
     val down = event.type == KeyEventType.KeyDown
     when {
         state.error != null -> if (event.isOk()) { if (down) state.retry(); return true }
@@ -265,7 +300,7 @@ private fun hiddenKey(event: KeyEvent, state: PlayerState, onScrub: (side: Int, 
         event.isOk() -> {
             if (down && event.nativeKeyEvent.repeatCount == 0) {
                 val ask = state.askSegment
-                if (ask != null) state.skipSegment(ask) else { state.togglePlay(); onShow() }
+                if (ask != null) state.skipSegment(ask) else { onHiddenOk(); state.togglePlay(); onShow() }
             }
             return true
         }

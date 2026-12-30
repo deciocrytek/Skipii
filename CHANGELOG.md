@@ -10,6 +10,23 @@ changes something people see or feel (faster, fewer errors); then say that.
 
 ## Unreleased
 
+## 0.6.36
+
+### Fixed
+- **Queue skipping.** Skipping to the next queued video no longer loses your spot on the video you left, marks it watched early, or deletes its automatic download.
+- **Downloads on shaky Wi-Fi.** Losing Wi-Fi mid-download now pauses and resumes automatically when the connection returns instead of marking the download as failed.
+- **Watch later automatic downloads.** New videos added to Watch later are picked up automatically, and finished or removed videos are no longer downloaded again.
+- **Vertical video downloads.** Upright videos now offer true 720p and 1080p choices instead of lower, oddly labelled sizes.
+- **Offline Shorts.** Saved Shorts keep playing cleanly without an error panel appearing over them, and failed background sign-in checks now pause instead of retrying nonstop.
+- **Opening playlists from a Short's channel.** Tapping a video, Play all, Resume, or queueing on an empty player now leaves Shorts properly so video plays with picture and a working mini-player.
+- **Fullscreen scrubbing.** Holding still on the fullscreen progress bar no longer hides controls and cancels the jump, and scrubbing a live stream no longer freezes when the stream refreshes.
+- **Missing action buttons.** A connection hiccup when opening a video (or coming back online on a download) now retries loading the Like, Playlist, and Subscribe buttons.
+- **Comment likes and replies.** Liking a reply or a recent comment under Newest order now works instead of reverting with an error.
+- **Search suggestions.** Common suggestions while signed in are no longer shown as your past searches.
+- **Subscriptions channel row.** Following many channels now loads all pages so every channel appears in Subscriptions and can be put into groups.
+- **TV playback controls.** Pressing OK to pause with controls hidden no longer starts the video again on release, and closing Quality or Audio track from the ⋯ panel returns highlight to ⋯ instead of losing focus.
+- **Launcher Home feed.** Refreshing Launchii's left page when Skipii wasn't running waits for Skipii to finish loading your account instead of showing "Sign in to Skipii".
+
 ## 0.6.35
 
 ### Fixed

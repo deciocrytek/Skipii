@@ -385,7 +385,13 @@ class LibraryData(scope: CoroutineScope, context: Context) {
         history.refresh()
     }
 
-    fun playlistFeed(id: String) = FeedState(scope) { InnerTube.playlist(id, it) }
+    fun playlistFeed(id: String) = FeedState(scope) { token ->
+        InnerTube.playlist(id, token).also { page ->
+            if (id == "WL" && token == null && Downloads.autoWatchLater) {
+                Downloads.syncWatchLater(page.videos.take(Downloads.WatchLaterCount), scheduleIfAdded = true)
+            }
+        }
+    }
 
     fun reset() {
         home.reset(); subscriptions.reset(); history.reset()

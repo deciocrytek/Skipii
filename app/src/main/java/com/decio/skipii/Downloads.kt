@@ -34,10 +34,12 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
@@ -52,8 +54,16 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.VideoStream
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /** One SQLite index for every media cache in the process (the Shorts bank's and the downloads'). */
 @OptIn(UnstableApi::class)
@@ -85,6 +95,8 @@ object Downloads {
     private const val MaxCaptionFiles = 6
     const val WatchLaterCount = 5
     private const val WORK = "downloads"
+    private const val WORK_WATCH_LATER = "downloads-watch-later"
+    private const val MaxSkippedAuto = 200
 
     enum class Status { Queued, Downloading, Done, Failed }
 
@@ -167,8 +179,13 @@ object Downloads {
         runCatching { cache = SimpleCache(File(dir, "media"), NoOpCacheEvictor(), MediaDatabase.get(context)) }
             .onFailure { AppLog.w(TAG, "downloads: no media cache", it) }
         load()
+        p.getString("skipped_auto", null)
+            ?.split(',')
+            ?.filter { it.isNotBlank() }
+            ?.let(skippedAuto::addAll)
         pruneOrphans()
         watchNetwork(context)
+        syncPeriodicWatchLater()
         if (entries.values.any { !it.ready && it.status != Status.Failed }) schedule()
         AppLog.i(TAG, "downloads: ${entries.values.count { it.ready }} ready, ${entries.size} in all")
     }
@@ -179,9 +196,14 @@ object Downloads {
         prefs?.edit()?.putBoolean("auto_queue", on)?.apply()
         if (on) syncQueue(lastQueue) else dropAuto(Source.Queue)
     }
-    fun chooseAutoWatchLater(on: Boolean) { autoWatchLater = on; prefs?.edit()?.putBoolean("auto_wl", on)?.apply(); if (!on) dropAuto(Source.WatchLater) else schedule() }
+    fun chooseAutoWatchLater(on: Boolean) {
+        autoWatchLater = on
+        prefs?.edit()?.putBoolean("auto_wl", on)?.apply()
+        syncPeriodicWatchLater()
+        if (!on) { watchLaterDirty = false; dropAuto(Source.WatchLater) } else onWatchLaterChanged()
+    }
     fun chooseDeleteWatched(on: Boolean) { deleteWatched = on; prefs?.edit()?.putBoolean("delete_watched", on)?.apply(); if (on) clearWatched(currentId = playingId) }
-    fun chooseWifiOnly(on: Boolean) { wifiOnly = on; prefs?.edit()?.putBoolean("wifi_only", on)?.apply(); schedule(replace = true) }
+    fun chooseWifiOnly(on: Boolean) { wifiOnly = on; prefs?.edit()?.putBoolean("wifi_only", on)?.apply(); syncPeriodicWatchLater(); schedule(replace = true) }
     fun chooseLimitGb(gb: Int) { limitGb = gb; prefs?.edit()?.putInt("limit_gb", gb)?.apply(); schedule() }
     fun chooseAutoHeight(h: Int) { autoHeight = h; prefs?.edit()?.putInt("auto_height", h)?.apply() }
 
@@ -202,6 +224,7 @@ object Downloads {
 
     /** By hand from the player's sheet or a card's long-press: [height] null = sound only. */
     fun request(item: VideoItem, height: Int?) {
+        unskipAuto(item.id)
         val known = entries[item.id]
         if (known != null && known.source == Source.Manual && known.height == height && known.status != Status.Failed) return
         if (known != null && known.height != height) removeBytes(known)
@@ -222,6 +245,7 @@ object Downloads {
     /** Taken off the phone (bytes, thumbnail, captions). Returns it, for an Undo ([restore]). */
     fun remove(id: String): Entry? {
         val e = entries.remove(id) ?: return null
+        skipAuto(id)
         save()
         // The bytes go a little later: an Undo within the window keeps them (restore puts the entry back).
         pendingRemoval[id] = e
@@ -231,10 +255,51 @@ object Downloads {
 
     fun restore(entry: Entry) {
         pendingRemoval.remove(entry.id)
+        unskipAuto(entry.id)
         entries[entry.id] = entry
         save()
         if (!entry.ready) schedule()
     }
+
+    /** Videos the user removed from Downloads so automatic Watch later / queue rules don't re-fetch them. */
+    private val skippedAuto = LinkedHashSet<String>()
+
+    private fun skipAuto(id: String) {
+        skippedAuto.remove(id)
+        skippedAuto.add(id)
+        while (skippedAuto.size > MaxSkippedAuto) skippedAuto.remove(skippedAuto.first())
+        saveSkippedAuto()
+    }
+
+    private fun unskipAuto(id: String) {
+        if (skippedAuto.remove(id)) saveSkippedAuto()
+    }
+
+    private fun saveSkippedAuto() {
+        prefs?.edit()?.putString("skipped_auto", skippedAuto.joinToString(","))?.apply()
+    }
+
+    /** True when an automatic rule (queue or Watch later) should add [id]. */
+    internal fun shouldAutoDownload(id: String): Boolean =
+        !entries.containsKey(id) && id !in skippedAuto && !(deleteWatched && WatchedStore.watched(id))
+
+    /** Test helper: resets in-memory auto-download state without touching disk. */
+    internal fun resetAutoStateForTest() {
+        entries.clear()
+        skippedAuto.clear()
+        lastQueue = emptyList()
+        watchLaterDirty = false
+    }
+
+    /** Watch later changed (in-app add/remove, setting enabled, or app start): re-check on the current or next run. */
+    fun onWatchLaterChanged() {
+        if (!autoWatchLater) return
+        watchLaterDirty = true
+        schedule()
+    }
+
+    /** True when a running or upcoming download worker should re-read Watch later's top videos. */
+    @Volatile internal var watchLaterDirty = false
 
     private val pendingRemoval = HashMap<String, Entry>()
 
@@ -259,7 +324,7 @@ object Downloads {
         var changed = false
         entries.values.filter { it.source == Source.Queue && !it.ready && it.id !in ids }.forEach { entries.remove(it.id); removeBytes(it); changed = true }
         queue.forEach { v ->
-            if (!entries.containsKey(v.id)) {
+            if (shouldAutoDownload(v.id)) {
                 entries[v.id] = Entry(v, autoHeight.takeIf { it > 0 }, Source.Queue, System.currentTimeMillis())
                 changed = true
             }
@@ -267,15 +332,28 @@ object Downloads {
         if (changed) { save(); schedule() }
     }
 
-    /** Watch later's first videos (worker, signed in): automatic downloads for them; ones that left the top are dropped unless done. */
-    internal fun syncWatchLater(top: List<VideoItem>) {
-        main.post {
-            if (!autoWatchLater) return@post
-            val ids = top.mapTo(HashSet()) { it.id }
-            entries.values.filter { it.source == Source.WatchLater && !it.ready && it.id !in ids }.forEach { entries.remove(it.id); removeBytes(it) }
-            top.forEach { v -> if (!entries.containsKey(v.id)) entries[v.id] = Entry(v, autoHeight.takeIf { it > 0 }, Source.WatchLater, System.currentTimeMillis()) }
-            save()
+    /** Watch later's first videos (worker or UI refresh, signed in): automatic downloads for them; ones that left the top are dropped unless done. */
+    internal fun syncWatchLater(top: List<VideoItem>, scheduleIfAdded: Boolean = false) {
+        main.post { applyWatchLaterSync(top, scheduleIfAdded = scheduleIfAdded) }
+    }
+
+    internal fun applyWatchLaterSync(top: List<VideoItem>, scheduleIfAdded: Boolean = false) {
+        if (!autoWatchLater) return
+        val ids = top.mapTo(HashSet()) { it.id }
+        var changed = false
+        var added = false
+        entries.values.filter { it.source == Source.WatchLater && !it.ready && it.id !in ids }.forEach {
+            entries.remove(it.id); removeBytes(it); changed = true
         }
+        top.forEach { v ->
+            if (shouldAutoDownload(v.id)) {
+                entries[v.id] = Entry(v, autoHeight.takeIf { it > 0 }, Source.WatchLater, System.currentTimeMillis())
+                changed = true
+                added = true
+            }
+        }
+        if (changed) save()
+        if (added && scheduleIfAdded) schedule()
     }
 
     /** The player's queue as last told ([syncQueue]), so turning "Download my queue" on picks it up at once. */
@@ -371,7 +449,7 @@ object Downloads {
             return (bitrate.toLong() * seconds / 8) to true
         }
         val (aBytes, aEst) = size(audio)
-        val heights = info.videoOnlyStreams.filter(::downloadable).map { it.height }.filter { it in 1..1080 }.distinct().sortedDescending()
+        val heights = info.videoOnlyStreams.filter(::downloadable).map { StreamSelection.side(it) }.filter { it in 1..1080 }.distinct().sortedDescending()
         val video = heights.mapNotNull { h ->
             val v = pickVideo(info, h) ?: return@mapNotNull null
             val (vBytes, vEst) = size(v)
@@ -381,24 +459,25 @@ object Downloads {
     }
 
     private fun downloadable(s: VideoStream) =
-        s.isUrl && s.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && s.itagItem != null && s.height > 0
+        s.isUrl && s.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && s.itagItem != null && StreamSelection.side(s) > 0
 
     /**
-     * The video stream for [height]: that exact height in H.264 first (plays everywhere), else VP9, else anything —
-     * so a 1080p that YouTube has only in VP9 is still 1080p. With no stream that tall (an automatic download's
-     * height), the tallest under it, H.264 first.
+     * The video stream for [height] (short side, matching [StreamSelection.side]): that exact quality in H.264 first
+     * (plays everywhere), else VP9, else anything — so a 1080p that YouTube has only in VP9 is still 1080p, and
+     * upright 1080×1920 videos match 1080p. With no stream that tall (an automatic download's height), the tallest
+     * under it, H.264 first.
      */
-    private fun pickVideo(info: StreamInfo, height: Int): VideoStream? {
+    internal fun pickVideo(info: StreamInfo, height: Int): VideoStream? {
         val all = info.videoOnlyStreams.filter(::downloadable)
         fun rank(s: VideoStream) = when {
             s.codec?.startsWith("avc") == true -> 0
             s.format == MediaFormat.WEBM -> 1
             else -> 2
         }
-        all.filter { it.height == height }.minWithOrNull(compareBy<VideoStream>(::rank).thenByDescending { it.fps })?.let { return it }
-        val under = all.filter { it.height <= height }
+        all.filter { StreamSelection.side(it) == height }.minWithOrNull(compareBy<VideoStream>(::rank).thenByDescending { it.fps })?.let { return it }
+        val under = all.filter { StreamSelection.side(it) <= height }
         val family = under.filter { rank(it) == 0 }.ifEmpty { under.filter { rank(it) == 1 } }.ifEmpty { under }
-        return family.maxWithOrNull(compareBy({ it.height }, { it.fps }))
+        return family.maxWithOrNull(compareBy({ StreamSelection.side(it) }, { it.fps }))
     }
 
     /** The sound the player would play for this video (its own track, as StreamSelection picks it). */
@@ -417,15 +496,15 @@ object Downloads {
      * Starts (or re-plans) the background download run under the network rule. A run that's going keeps going (it
      * picks up anything added meanwhile); only one finishing gets another queued behind it.
      */
+    private fun workConstraints() = Constraints.Builder()
+        .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+        .setRequiresStorageNotLow(true)
+        .build()
+
     fun schedule(replace: Boolean = false) {
         if (!::app.isInitialized) return
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-                    .setRequiresStorageNotLow(true)
-                    .build(),
-            )
+            .setConstraints(workConstraints())
             .build()
         val policy = when {
             replace -> ExistingWorkPolicy.REPLACE
@@ -438,11 +517,36 @@ object Downloads {
         WorkManager.getInstance(app).enqueueUniqueWork(WORK, policy, request)
     }
 
+    /** Periodic background check for newly added Watch later videos while [autoWatchLater] is on. */
+    private fun syncPeriodicWatchLater() {
+        if (!::app.isInitialized) return
+        val wm = WorkManager.getInstance(app)
+        if (!autoWatchLater) {
+            wm.cancelUniqueWork(WORK_WATCH_LATER)
+            return
+        }
+        val periodic = PeriodicWorkRequestBuilder<DownloadWorker>(2, TimeUnit.HOURS)
+            .setConstraints(workConstraints())
+            .build()
+        wm.enqueueUniquePeriodicWork(WORK_WATCH_LATER, ExistingPeriodicWorkPolicy.UPDATE, periodic)
+    }
+
     /** The next download to do, nearest first: manual, then the queue's, then Watch later's. */
-    internal fun nextPending(): Entry? = entries.values
-        .filter { it.status == Status.Queued || it.status == Status.Downloading }
-        .filter { !it.auto || roomForAuto() }
-        .minWithOrNull(compareBy({ it.source.ordinal }, { it.addedAt }))
+    internal fun nextPending(): Entry? {
+        if (deleteWatched) {
+            val staleWatched = entries.values.filter {
+                it.auto && (it.status == Status.Queued || it.status == Status.Downloading) && WatchedStore.watched(it.id)
+            }
+            if (staleWatched.isNotEmpty()) {
+                staleWatched.forEach { entries.remove(it.id); removeBytes(it) }
+                save()
+            }
+        }
+        return entries.values
+            .filter { it.status == Status.Queued || it.status == Status.Downloading }
+            .filter { !it.auto || roomForAuto() }
+            .minWithOrNull(compareBy({ it.source.ordinal }, { it.addedAt }))
+    }
 
     private fun roomForAuto() = autoBytes < limitGb * 1_000_000_000L
 
@@ -466,8 +570,8 @@ object Downloads {
         val audio = trackOf(e.id, audioStream, seconds)
         listOfNotNull(e.video, e.audio).filter { old -> listOfNotNull(video, audio).none { it.key == old.key } }.forEach { runCatching { c.removeResource(it.key) } }
         val total = (video?.bytes ?: 0) + audio.bytes
-        // The height kept is the stream's own (an automatic 1080p on a 720p video is a 720p download).
-        var current = e.copy(status = Status.Downloading, height = videoStream?.height ?: e.height, video = video, audio = audio, totalBytes = total, error = null)
+        // The height kept is the stream's own short side (an automatic 1080p on a 720p video is a 720p download).
+        var current = e.copy(status = Status.Downloading, height = videoStream?.let(StreamSelection::side) ?: e.height, video = video, audio = audio, totalBytes = total, error = null)
         if (!withContext(Dispatchers.Main) { owns(e).also { if (it) { entries[e.id] = current; save() } } }) return@withContext // removed meanwhile
         // Details first (a few KB): even a download cut short opens with its title and description.
         val snapshot = runCatching { snapshotOf(e.id, info) }.onFailure { AppLog.w(TAG, "downloads: details for ${e.id}", it) }.getOrNull()
@@ -517,6 +621,40 @@ object Downloads {
     }
 
     internal class LinksExpired(id: String) : IOException("links expired for $id")
+
+    /**
+     * True when a download error came from a dropped/switched connection, WorkManager stopping the run, or a transient
+     * network/server glitch — in which case the download should stay queued and retry when the network is back instead
+     * of being marked Failed permanently.
+     */
+    internal fun isTransientNetworkError(
+        t: Throwable,
+        online: Boolean = this.online,
+        waitingForWifi: Boolean = this.waitingForWifi,
+        stopped: Boolean = false,
+    ): Boolean {
+        if (stopped || !online || waitingForWifi) return true
+        for (cause in generateSequence(t) { it.cause }) {
+            if (cause is HttpDataSource.InvalidResponseCodeException) {
+                return cause.responseCode in 500..599
+            }
+            if (cause is YouTubeRefusedException) {
+                return cause.code in 500..599
+            }
+            if (cause is UnknownHostException ||
+                cause is ConnectException ||
+                cause is SocketException ||
+                cause is SocketTimeoutException ||
+                cause is InterruptedIOException ||
+                cause is SSLException ||
+                cause is EOFException ||
+                cause is HttpDataSource.HttpDataSourceException
+            ) {
+                return true
+            }
+        }
+        return false
+    }
 
     internal fun report(e: Entry) = main.post { if (owns(e)) entries[e.id] = e }
 
@@ -728,8 +866,13 @@ object Downloads {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
         fun update(caps: NetworkCapabilities?) {
             val m = caps != null && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-            online = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-            main.post { metered = m }
+            val nowOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            online = nowOnline
+            main.post {
+                val usableBefore = !metered || !wifiOnly
+                metered = m
+                if (nowOnline && (!wifiOnly || !m) && anyPending && !usableBefore) schedule()
+            }
         }
         update(cm.getNetworkCapabilities(cm.activeNetwork))
         runCatching {
@@ -758,17 +901,29 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         withContext(Dispatchers.Main) { Downloads.finishing = false }
         Downloads.ensureChannel(applicationContext)
-        // Watch later's first videos, when that's on (one signed-in request per run).
-        if (Downloads.autoWatchLater && Account.signedIn) {
-            runCatching { InnerTube.playlist("WL").videos.take(Downloads.WatchLaterCount) }
-                .onSuccess { Downloads.syncWatchLater(it) }
-                .onFailure { AppLog.w("Skipii", "downloads: Watch later not read (${it.message})") }
-            kotlinx.coroutines.delay(200) // let the main thread add them
+        suspend fun checkWatchLater() {
+            Downloads.watchLaterDirty = false
+            if (Downloads.autoWatchLater && Account.signedIn) {
+                runCatching { InnerTube.playlist("WL").videos.take(Downloads.WatchLaterCount) }
+                    .onSuccess { Downloads.syncWatchLater(it) }
+                    .onFailure { AppLog.w("Skipii", "downloads: Watch later not read (${it.message})") }
+                kotlinx.coroutines.delay(200) // let the main thread add them
+            }
         }
+        // Watch later's first videos, when that's on (one signed-in request per run).
+        checkWatchLater()
         val expiredOnce = HashSet<String>()
         try {
             while (true) {
-                val next = withContext(Dispatchers.Main) { Downloads.nextPending().also { Downloads.finishing = it == null } } ?: break
+                var next = withContext(Dispatchers.Main) { Downloads.nextPending() }
+                if (next == null && Downloads.watchLaterDirty) {
+                    checkWatchLater()
+                    next = withContext(Dispatchers.Main) { Downloads.nextPending() }
+                }
+                if (next == null) {
+                    withContext(Dispatchers.Main) { Downloads.finishing = true }
+                    break
+                }
                 // Not allowed in the foreground (Android 12+ may refuse a run started in the background): it carries
                 // on quietly, with no progress notification of our own (one we posted couldn't be swiped away).
                 val foreground = runCatching { setForeground(foregroundInfo(next, 0f)) }
@@ -787,6 +942,13 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     StreamCache.invalidate(next.id)
                     if (!expiredOnce.add(next.id)) { Downloads.fail(next, x); kotlinx.coroutines.delay(200) }
                 } catch (x: Exception) {
+                    val networkLost = isStopped || !Downloads.online || Downloads.waitingForWifi
+                    if (Downloads.isTransientNetworkError(x, Downloads.online, Downloads.waitingForWifi, isStopped) &&
+                        (networkLost || runAttemptCount < 4)
+                    ) {
+                        AppLog.w("Skipii", "downloads: ${next.id} interrupted by network (${x.javaClass.simpleName}); waiting to retry")
+                        return Result.retry()
+                    }
                     AppLog.w("Skipii", "downloads: ${next.id} failed", x)
                     Downloads.fail(next, x)
                     kotlinx.coroutines.delay(200)

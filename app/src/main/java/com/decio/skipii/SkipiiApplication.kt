@@ -11,11 +11,17 @@ import org.schabi.newpipe.extractor.NewPipe
 
 class SkipiiApplication : Application(), ImageLoaderFactory {
 
+    companion object {
+        /** Released once [onCreate] finishes initializing [People], [Account], and stores (awaited by [HomeFeedProvider]). */
+        val ready = java.util.concurrent.CountDownLatch(1)
+    }
+
     /** The Shorts feed, players and bank: one per process, outliving any window. */
     val shorts by lazy { ShortsState(this, kotlinx.coroutines.MainScope()) }
 
     override fun onCreate() {
         super.onCreate()
+        try {
         // Before anything that could crash, so its stack trace is kept (Settings › About › Crash report).
         CrashLog.install(this)
         // Then the notebook every log line goes into (Diagnostics.kt), read by the problem report.
@@ -57,6 +63,7 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         WidgetUpdater.update(this)
         SavedSession.init(this)
         Account.init(this)
+        if (Downloads.autoWatchLater && Account.signedIn) Downloads.onWatchLaterChanged()
         Bells.init(this)
         NewVideos.schedule(this)
         SponsorBlock.init(this)
@@ -94,6 +101,9 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
                 }
             },
         )
+        } finally {
+            ready.countDown()
+        }
     }
 
     // Thumbnails are in every list and the player; a short crossfade replaces pop-in.
